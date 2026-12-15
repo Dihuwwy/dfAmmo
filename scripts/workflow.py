@@ -5,6 +5,7 @@ from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 
+import numpy as np
 import psutil
 import win32api
 import win32con
@@ -29,6 +30,10 @@ from scripts.game_result import confirm_notices_and_enter_lobby, request_map_red
 from scripts.keyboard import KeyboardController
 from scripts.screenshot import ScreenshotService
 from scripts.window_binding import BoundWindow, WindowBinder
+
+
+class BattleReportError(RuntimeError):
+    """The report is still visible after the local retry limit."""
 
 
 class Workflow:
@@ -64,50 +69,73 @@ class Workflow:
             progress=self.progress,
         )
 
-    def close_battle_report(self, bound_window: BoundWindow | None = None) -> None:
-        source = self.locator.grab_window_bgr()
-        height, width = source.shape[:2]
-        corner = BoundWindow(0, left=width // 2, top=height // 2, right=width, bottom=height)
-        report = self.locator.match_in_source(
-            source[corner.top:, corner.left:], TEMPLATE_DIR / "wegame_battle_report.png", corner, 0.90)
-        if not report.matched:
-            return
-        # Header coordinates relative to the fixed footer in the captured report.
-        x, y = report.position.x, report.position.y
-        header = BoundWindow(0, left=x + 415, top=max(0, y - 900),
-                             right=min(width, x + 495), bottom=max(0, y - 820))
-        close = self.locator.match_in_source(
-            source[header.top:header.bottom, header.left:header.right],
-            TEMPLATE_DIR / "wegame_battle_report_close.png", header, 0.90)
-        if close.matched:
-            self.clicker.click(close.position, bound_window.handle if bound_window else None)
-            self.report_progress("已点击关闭 WeGame 战报。")
-            self.control.wait(0.4)
+    def close_battle_report(self, bound_window: BoundWindow) -> tuple[np.ndarray, float]:
+        """Return the unobstructed frame for button matching, including after a close."""
+        for attempt in range(3):
+            source = self.locator.grab_window_bgr()
+            height, width = source.shape[:2]
+            corner = BoundWindow(0, left=width // 2, top=height // 2, right=width, bottom=height)
+            report = self.locator.match_in_source(
+                source[corner.top:, corner.left:], TEMPLATE_DIR / "wegame_battle_report.png", corner, 0.90,
+                exhaustive=attempt > 0)
+            if not report.matched:
+                if attempt:
+                    self.report_progress("WeGame 战报已消失。")
+                return source, report.position.confidence
+            if attempt == 2:
+                raise BattleReportError("两次尝试后 WeGame 战报仍可见，已停止操作。")
 
-    def find_start_button(
+            # The close icon stays in the same column even when the report height changes.
+            x, y = report.position.x, report.position.y
+            strip = BoundWindow(0, left=x + 415, right=min(width, x + 495), bottom=y)
+            close = self.locator.match_in_source(
+                source[:y, strip.left:strip.right], TEMPLATE_DIR / "wegame_battle_report_close.png", strip, 0.90)
+            if close.matched:
+                self.clicker.click(close.position, bound_window.handle)
+                self.report_progress(f"已点击关闭 WeGame 战报（第 {attempt + 1} 次尝试），等待确认。")
+                self.control.wait(0.4)
+            else:
+                self.report_progress(f"已识别战报，未找到关闭按钮（相似度={close.position.confidence:.3f}，阈值=0.90）。")
+                self.control.wait(0.25)
+
+    def _find_wegame_button(
         self,
         bound_window: BoundWindow,
         template_names: tuple[str, ...],
-        threshold: float = 0.78,
+        threshold: float,
+        label: str,
     ) -> tuple[ElementPosition, Path]:
         existing_templates = [TEMPLATE_DIR / name for name in template_names if (TEMPLATE_DIR / name).exists()]
         if not existing_templates:
             names = ", ".join(template_names)
-            raise FileNotFoundError(f"没有找到启动按钮模板，请先采集模板：{names}")
+            raise FileNotFoundError(f"没有找到{label}模板，请先采集模板：{names}")
 
-        best_result: tuple[MatchResult, Path] | None = None
-        source = self.locator.grab_window_bgr(bound_window)
-        for template_path in existing_templates:
-            self.control.check()
-            result = self.locator.match_in_source(source, template_path, bound_window, threshold)
-            if best_result is None or result.position.confidence > best_result[0].position.confidence:
-                best_result = (result, template_path)
-            if result.matched:
-                return result.position, template_path
+        # Try the usual button area first. On a miss, allow a late report to appear.
+        corner = replace(
+            bound_window,
+            left=bound_window.left + (bound_window.right - bound_window.left) // 3,
+            top=(bound_window.top + bound_window.bottom) // 2,
+        )
+        for attempt, area in enumerate((corner, bound_window)):
+            if attempt:
+                self.control.wait(0.25)
+            frame, report_score = self.close_battle_report(bound_window)
+            height, width = frame.shape[:2]
+            if 0 <= area.left and 0 <= area.top and area.right <= width and area.bottom <= height:
+                source = frame[area.top:area.bottom, area.left:area.right]
+            else:
+                source = self.locator.grab_window_bgr(area)
+            best_result: tuple[MatchResult, Path] | None = None
+            for template_path in existing_templates:
+                result = self.locator.match_in_source(source, template_path, area, threshold)
+                if best_result is None or result.position.confidence > best_result[0].position.confidence:
+                    best_result = (result, template_path)
+                if result.matched:
+                    return result.position, template_path
 
         result, template_path = best_result
         raise RuntimeError(
-            "没有在绑定窗口里匹配到启动按钮。"
+            f"重试后仍未在绑定窗口里匹配到{label}。战报标志相似度={report_score:.3f}（阈值=0.90）。"
             f"最佳模板={template_path.name}，"
             f"最高相似度={result.position.confidence:.3f}，"
             f"阈值={threshold:.3f}，"
@@ -146,8 +174,7 @@ class Workflow:
     ) -> tuple[ElementPosition, Path]:
         self.control.check()
         current_window = self._bring_to_front(bound_window)
-        self.close_battle_report(current_window)
-        position, template_path = self.find_start_button(current_window, template_names, threshold)
+        position, template_path = self._find_wegame_button(current_window, template_names, threshold, "启动按钮")
         if self.window_binder.resolve(current_window) != current_window:
             raise RuntimeError("定位启动按钮后 WeGame 窗口已变化，已取消点击。")
         self.clicker.click(position, current_window.handle)
@@ -380,15 +407,8 @@ class Workflow:
                 current_window = self.window_binder.activate(current_bound)
                 current_bound = current_window
                 self.control.wait(0.3)
-                self.close_battle_report(current_window)
-                position, template_path = self.find_start_button(
-                    current_window, template_names, threshold
-                )
-                return position, template_path
-            except ControlInterrupted:
-                raise
-            except FileNotFoundError:
-                # A missing template will not appear by waiting.
+                return self._find_wegame_button(current_window, template_names, threshold, "启动按钮")
+            except (ControlInterrupted, FileNotFoundError, BattleReportError):
                 raise
             except Exception as exc:
                 last_error = str(exc)
@@ -406,20 +426,9 @@ class Workflow:
         self.control.check()
         current_window = self.window_binder.activate(bound_window)
         self.control.wait(0.3)
-        self.close_battle_report(current_window)
-        template_path = TEMPLATE_DIR / template_name
-        if not template_path.exists():
-            raise FileNotFoundError(f"缺少 WeGame 更多按钮模板：{template_name}")
-
-        result = self.locator.match_by_image(template_path, current_window, threshold)
-        if not result.matched:
-            raise RuntimeError(
-                f"未能匹配到 WeGame 更多按钮（{template_name}），"
-                f"最高相似度={result.position.confidence:.3f}，阈值={threshold:.3f}"
-            )
-
-        self.clicker.click(result.position, current_window.handle)
-        return result.position
+        position, _ = self._find_wegame_button(current_window, (template_name,), threshold, "更多按钮")
+        self.clicker.click(position, current_window.handle)
+        return position
 
     def click_assets_manage(
         self,
