@@ -69,7 +69,7 @@ class Workflow:
             progress=self.progress,
         )
 
-    def close_battle_report(self, bound_window: BoundWindow) -> tuple[np.ndarray, float]:
+    def close_battle_report(self, bound_window: BoundWindow) -> tuple[np.ndarray, float, bool]:
         """Return the unobstructed frame for button matching, including after a close."""
         for attempt in range(3):
             source = self.locator.grab_window_bgr()
@@ -81,7 +81,7 @@ class Workflow:
             if not report.matched:
                 if attempt:
                     self.report_progress("WeGame 战报已消失。")
-                return source, report.position.confidence
+                return source, report.position.confidence, attempt > 0
             if attempt == 2:
                 raise BattleReportError("两次尝试后 WeGame 战报仍可见，已停止操作。")
 
@@ -119,7 +119,7 @@ class Workflow:
         for attempt, area in enumerate((corner, bound_window)):
             if attempt:
                 self.control.wait(0.25)
-            frame, report_score = self.close_battle_report(bound_window)
+            frame, report_score, _ = self.close_battle_report(bound_window)
             height, width = frame.shape[:2]
             if 0 <= area.left and 0 <= area.top and area.right <= width and area.bottom <= height:
                 source = frame[area.top:area.bottom, area.left:area.right]
@@ -436,6 +436,7 @@ class Workflow:
         template_name: str = "wegame_resource_manager_menu.png",
         threshold: float = 0.78,
         timeout: float = 6.0,
+        more_template: str = "wegame_more.png",
     ) -> ElementPosition:
         """Click '游戏资源包管理' from the popup menu."""
         template_path = TEMPLATE_DIR / template_name
@@ -445,6 +446,7 @@ class Workflow:
         deadline = time.monotonic() + timeout
         best_confidence = 0.0
         current_window = bound_window
+        reopened = False
 
         while time.monotonic() < deadline:
             self.control.check()
@@ -455,7 +457,10 @@ class Workflow:
                 self.clicker.click(result.position, current_window.handle)
                 return result.position
 
-            screen_result = self.locator.match_on_screen(template_path, threshold)
+            frame, _, dismissed = self.close_battle_report(current_window)
+            height, width = frame.shape[:2]
+            screen_result = self.locator.match_in_source(
+                frame, template_path, BoundWindow(0, right=width, bottom=height), threshold)
             best_confidence = max(best_confidence, screen_result.position.confidence)
             if screen_result.matched:
                 # The popup menu can be a separate WeGame window; the foreground
@@ -463,6 +468,11 @@ class Workflow:
                 self.clicker.click(screen_result.position, current_window.handle)
                 return screen_result.position
 
+            if dismissed and not reopened:
+                self.report_progress("战报消失后仍未找到资源包管理菜单，重新点击更多按钮。")
+                self.click_wegame_more(current_window, more_template, threshold)
+                reopened = True
+                deadline = time.monotonic() + timeout
             self.control.wait(0.5)
 
         raise RuntimeError(
