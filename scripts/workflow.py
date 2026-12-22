@@ -150,7 +150,7 @@ class Workflow:
                            threshold: float = 0.78) -> str:
         """Tell which WeGame step the screen is at, for resuming after a stop."""
         self.control.check()
-        if self.window_binder.bind_by_title("游戏资源包管理") is not None:
+        if self.window_binder.bind_by_title("资源包管理") is not None:
             return "delete_map"
         self._bring_to_front(bound_window)
         menu_path = TEMPLATE_DIR / menu_template_name
@@ -508,7 +508,7 @@ class Workflow:
             self.control.check()
             # Ensure the resource manager window is active so it renders in focus (better match confidence)
             # and receives the scroll events properly.
-            resource_window = self.window_binder.bind_by_title("游戏资源包管理")
+            resource_window = self.window_binder.bind_by_title("资源包管理")
             if resource_window:
                 try:
                     self.window_binder.activate(resource_window)
@@ -530,7 +530,8 @@ class Workflow:
                 settled = self.locator.match_resource_card(template_path, threshold)
                 if not settled.matched or abs(settled.position.y - pos.y) > 3:
                     continue
-                manager_handle = resource_window.handle if resource_window else None
+                manager_handle = (resource_window or self.window_binder.bind_at_position(pos.x, pos.y)).handle
+                self.progress.completed["manager_handle"] = manager_handle
                 try:
                     click_pos = self.progress.run("bin", lambda: self.click_card_bin(
                         settled.position, bin_path, threshold, timeout=min(1.5, max(0, deadline - time.monotonic())),
@@ -563,7 +564,7 @@ class Workflow:
         self.progress.run("confirm", lambda: self.confirm_resource_delete(
             confirmation, threshold, timeout, before_click=guard, window_handle=manager_handle))
         self.progress.run("close", lambda: self.close_resource_manager(
-            header, threshold, window_handle=manager_handle))
+            header, threshold, window_handle=manager_handle or self.progress.completed.get("manager_handle")))
         return self.progress.completed["bin"]
 
     def click_card_bin(
@@ -662,24 +663,27 @@ class Workflow:
         template_path = TEMPLATE_DIR / template_name
         if not template_path.exists():
             raise FileNotFoundError(f"缺少资源管理器顶部模板：{template_name}")
+        # Only the minimize/close pair is stable across WeGame header layouts.
+        icons = self.locator.get_template(template_path)[10:50, -98:-10]
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             self.control.check()
-            result = self.locator.match_on_screen(template_path, threshold)
+            manager = (self.window_binder.bind_by_handle(window_handle) if window_handle
+                       else self.window_binder.bind_by_title("资源包管理"))
+            if manager is None:
+                self.control.wait(0.3)
+                continue
+            corner = replace(manager, left=manager.right - 160, bottom=manager.top + 80)
+            result = self.locator.match_in_source(
+                self.locator.grab_window_bgr(corner), icons, corner, threshold)
             if result.matched:
-                header = result.position
-                # The supplied 895x120 header has its close icon at (865, 30).
-                position = ElementPosition(
-                    x=header.x - header.width // 2 + round(header.width * 865 / 895),
-                    y=header.y - header.height // 2 + round(header.height * 30 / 120),
-                    confidence=header.confidence,
-                )
-                self.control.check()
-                self.clicker.click(position, window_handle)
+                # The close icon is 24 px to the right of the pair's midpoint.
+                position = ElementPosition(result.position.x + 24, result.position.y, result.position.confidence)
+                self.clicker.click(position, manager.handle)
                 self.report_progress(f"已发送资源管理器关闭点击：x={position.x}, y={position.y}")
                 return
             self.control.wait(min(0.3, max(0, deadline - time.monotonic())))
-        raise TimeoutError("未定位到资源管理器关闭按钮，已停止后续启动。")
+        raise TimeoutError("已点击确认删除，但未定位到资源包管理器关闭按钮，已停止后续启动。")
 
     def _scroll_active_window_down(self, clicks: int = 3, hwnd: int | None = None) -> None:
         """Scroll the resource manager downward through the shared SendInput path."""
