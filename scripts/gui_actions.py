@@ -133,6 +133,8 @@ class ActionsMixin:
         except ControlInterrupted:
             raise
         except Exception as exc:
+            if step_id == "delete_map" and "confirm" in self.workflow.progress.completed:
+                fail_label = "关闭资源包管理器"
             self.set_step_state(step_id, "failed", str(exc))
             self.write_log(f"调试：{fail_label}失败：{exc}")
             return False
