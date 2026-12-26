@@ -11,7 +11,7 @@ import shutil
 import subprocess
 import sys
 import tomllib
-import zipfile
+import tempfile
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -83,7 +83,7 @@ def main() -> int:
         f"Commit: {source_commit}\n\n[Download the corresponding source]({source_url})\n\n"
         "The application is licensed under GPL-3.0-only. Source is available separately, "
         "not embedded in the portable ZIP. See LICENSE and THIRD_PARTY_NOTICES.md.\n\n"
-        "To rebuild on Windows x64 with Python 3.11, create a fresh virtual environment, "
+        "To rebuild on Windows x64 with Python 3.11 and 7-Zip (7z on PATH), create a fresh virtual environment, "
         "install release_tools/build-requirements.lock using "
         "`python -m pip install --require-hashes -r release_tools/build-requirements.lock`, "
         "then run `python release_tools/build_windows.py` from a Git checkout.\n",
@@ -100,9 +100,13 @@ def main() -> int:
         raise RuntimeError("Application source must not be embedded in the portable release")
     stem = f"dfAmmo-v{version}-windows-x64"
     archive = dist / f"{stem}.zip"
-    with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as bundle:
-        for path in files:
-            bundle.write(path, path.relative_to(dist).as_posix())
+    # Start fresh: 7z 'a' would retain obsolete files from an existing ZIP.
+    # Standard Deflate keeps the archive readable by Explorer and the updater.
+    with tempfile.TemporaryDirectory(dir=dist) as tmp:
+        fresh = Path(tmp) / archive.name
+        subprocess.run(["7z", "a", "-tzip", "-mm=Deflate", "-mx=9", "-mfb=258", "-mpass=5",
+                        str(fresh), output.name], cwd=dist, check=True)
+        fresh.replace(archive)
     with archive.open("rb") as stream:
         checksum = hashlib.file_digest(stream, "sha256").hexdigest()
     (dist / f"{stem}.sha256").write_text(f"{checksum}  {archive.name}\n", encoding="ascii")

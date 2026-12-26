@@ -9,7 +9,7 @@ a = Analysis(
     # The Qt Quick interface is loaded from files next to scripts/gui.py.
     datas=[(str(root / "scripts" / "qml"), "scripts/qml")],
     hiddenimports=[],
-    hookspath=[],
+    hookspath=[str(root / "release_tools" / "hooks")],
     runtime_hooks=[],
     excludes=["airtest", "paddleocr", "paddle", "poco", "scipy", "matplotlib",
               "IPython", "tkinter", "pytest", "PyQt5", "PyQt6", "PySide2"],
@@ -28,6 +28,11 @@ unused = re.compile(
     r"|qml/QtQuick/(?:VirtualKeyboard|NativeStyle|Dialogs|Particles|Timeline|VectorImage|LocalStorage|tooling)/"
     r"|qml/(?:Qt/labs|QtTest)/"
     r"|plugins/qmltooling/"
+    # Keep qwindows for the desktop and qoffscreen for the build smoke test.
+    r"|plugins/platforms/q(?:direct2d|minimal)\.dll"
+    # QML is local. Updates use Python HTTPS, not Qt's network backends.
+    r"|plugins/(?:networkinformation|tls|iconengines)/"
+    r"|Qt6Svg\.dll"
     # Interface text is written in Chinese already; only ICO and the built-in PNG are loaded.
     r"|translations/"
     r"|plugins/imageformats/q(?!ico)\w+\.dll"
