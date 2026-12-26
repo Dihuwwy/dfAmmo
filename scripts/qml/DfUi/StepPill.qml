@@ -17,9 +17,9 @@ T.Button {
         : active || hovered ? Theme.primary
         : !enabled || stepState === "skipped" ? Theme.textDisabled : Theme.textSecondary
 
-    implicitHeight: 30
+    implicitHeight: 34
     implicitWidth: implicitContentWidth + leftPadding + rightPadding
-    leftPadding: compact ? 4 : 8
+    leftPadding: compact ? 4 : 9
     rightPadding: leftPadding
     hoverEnabled: true
     HoverHandler { cursorShape: Qt.PointingHandCursor }
@@ -31,9 +31,9 @@ T.Button {
              : control.failed ? Theme.dangerSoft
              : control.active ? Theme.primarySoftHover
              : control.hovered || control.activeFocus ? Theme.primarySoft
-             : control.done ? Theme.successSoft : "#F3F6FA"
+             : control.done ? Theme.successSoft : Theme.stepFill
         border.color: control.active || control.activeFocus ? Theme.primary
-                    : control.hovered ? "#A4C2F4" : "transparent"
+                    : control.hovered ? Theme.primary : "transparent"
         Behavior on color { ColorAnimation { duration: Theme.fast } }
     }
 

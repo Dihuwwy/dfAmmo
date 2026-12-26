@@ -12,17 +12,17 @@ T.Button {
 
     readonly property var tones: ({
         "tonal": { bg: Theme.fill, hover: Theme.fillHover, down: Theme.fillPressed,
-                   fg: Theme.textSecondary, fgHover: Theme.primary, off: "#F1F2F5", offFg: "#A9ABB4" },
-        "surface": { bg: "#FFFFFF", hover: "#E1E9F8", down: Theme.fillPressed,
-                     fg: Theme.textSecondary, fgHover: Theme.primary, off: "#E2E7F0", offFg: "#868B98" },
-        "soft": { bg: Theme.primarySoft, hover: Theme.primarySoftHover, down: "#BCD3FB",
-                  fg: Theme.primary, fgHover: Theme.primary, off: "#F1F2F5", offFg: "#A9ABB4" },
+                   fg: Theme.textSecondary, fgHover: Theme.primary, off: Theme.fill, offFg: Theme.textDisabled },
+        "surface": { bg: Theme.card, hover: Theme.primarySoft, down: Theme.fillPressed,
+                     fg: Theme.textSecondary, fgHover: Theme.primary, off: Theme.fill, offFg: Theme.textDisabled },
+        "soft": { bg: Theme.primarySoft, hover: Theme.primarySoftHover, down: Theme.fillPressed,
+                  fg: Theme.primary, fgHover: Theme.primary, off: Theme.fill, offFg: Theme.textDisabled },
         "primary": { bg: Theme.primary, hover: Theme.primaryHover, down: Theme.primaryPressed,
-                     fg: "#FFFFFF", fgHover: "#FFFFFF", off: "#DCE2F9", offFg: "#777B85" },
-        "danger": { bg: Theme.dangerSoft, hover: Theme.dangerSoftHover, down: "#F8BFBF",
-                    fg: Theme.danger, fgHover: Theme.danger, off: "#E2E7F0", offFg: "#868B98" },
+                     fg: Theme.onPrimary, fgHover: Theme.onPrimary, off: Theme.fill, offFg: Theme.textDisabled },
+        "danger": { bg: Theme.dangerSoft, hover: Theme.dangerSoftHover, down: Theme.dangerSoftHover,
+                    fg: Theme.danger, fgHover: Theme.danger, off: Theme.fill, offFg: Theme.textDisabled },
         "ghost": { bg: "#00EDF0F6", hover: Theme.fill, down: Theme.fillHover,
-                   fg: Theme.textMuted, fgHover: Theme.primary, off: "#00EDF0F6", offFg: "#A9ABB4" }
+                   fg: Theme.textMuted, fgHover: Theme.primary, off: "#00EDF0F6", offFg: Theme.textDisabled }
     })
     readonly property var tone: tones[kind] || tones.tonal
     readonly property color foreground: !enabled ? tone.offFg : hovered ? tone.fgHover : tone.fg

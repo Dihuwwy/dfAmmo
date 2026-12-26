@@ -93,6 +93,9 @@ class MainController(ActionsMixin, UpdateMixin, QObject):
         self.hotkey_timer.timeout.connect(self._check_hotkey)
         self.hotkey_timer.start()
 
+        hints = QGuiApplication.styleHints()
+        self._apply_color_scheme(hints.colorScheme())
+        hints.colorSchemeChanged.connect(self._apply_color_scheme)
         self._init_state()
         self._init_updates()
         self._load_window()
@@ -100,9 +103,14 @@ class MainController(ActionsMixin, UpdateMixin, QObject):
         if self.config.save_error:
             self.write_log(self.config.save_error)
         if not self._ensure_wegame_bound():
-            self.write_log("未自动找到 WeGame 主窗口，可手动拖拽绑定或打开 WeGame 后再开始。")
+            self.write_log("未找到 WeGame。打开客户端后重试，或将右上角的连接状态拖到 WeGame 窗口。")
 
     # ── View Setup ───────────────────────────────────────────────────────────
+
+    def _apply_color_scheme(self, scheme) -> None:
+        self._set_ui(darkMode=scheme == Qt.ColorScheme.Dark)
+        if self._log_lines:
+            self.logReset.emit(self._log_html(self._log_lines))
 
     def _init_state(self) -> None:
         """Publish every key the view binds to before QML is loaded."""
@@ -113,7 +121,6 @@ class MainController(ActionsMixin, UpdateMixin, QObject):
         log_font.setPixelSize(12)
         self._set_ui(
             windowTitle=self.config.window_title,
-            iconUrl=QUrl.fromLocalFile(str(APP_ICON_PATH)).toString(),
             uiFont=ui_font,
             logFont=log_font,
             iconFont=_first_installed(("Segoe Fluent Icons", "Segoe MDL2 Assets")),
@@ -137,7 +144,7 @@ class MainController(ActionsMixin, UpdateMixin, QObject):
             mapEnabled=True,
             controlsLocked=False,
         )
-        self._set_status("待命就绪", "idle")
+        self._set_status("准备就绪", "idle")
         self._build_steps()
         self._sync_pak_button_state()
 

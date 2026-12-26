@@ -63,7 +63,7 @@ Rectangle {
                     anchors.centerIn: parent
                     text: modelData.label
                     font.weight: Font.Medium
-                    color: index === root.currentIndex ? "#FFFFFF" : hover.hovered ? Theme.primary : "#475569"
+                    color: index === root.currentIndex ? Theme.onPrimary : hover.hovered ? Theme.primary : Theme.textSecondary
                     Behavior on color { ColorAnimation { duration: Theme.fast } }
                 }
                 HoverHandler { id: hover }

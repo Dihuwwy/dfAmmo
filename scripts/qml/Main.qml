@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
-import QtQuick.Shapes
 import QtQuick.Templates as T
 import DfUi
 
@@ -14,7 +13,7 @@ ApplicationWindow {
 
     title: ui.windowTitle
     width: 960
-    height: 570
+    height: 640
     minimumWidth: 820
     minimumHeight: 560
     color: Theme.window
@@ -41,17 +40,19 @@ ApplicationWindow {
         readonly property string stateName: ui.stages[number - 1]
         readonly property bool last: number === (window.semiAuto ? 4 : 6)
         Layout.fillWidth: true
-        implicitHeight: steps.implicitHeight + 24
+        Layout.fillHeight: true
+        implicitHeight: steps.implicitHeight + 26
+        readonly property real midY: Math.round((height - steps.implicitHeight) / 2) + 17
 
         Rectangle {
             x: 13
-            y: stage.number === 1 ? 27 : 0
+            y: stage.number === 1 ? stage.midY : 0
             width: 2
-            height: (stage.last ? 27 : stage.height) - y
+            height: (stage.last ? stage.midY : stage.height) - y
             color: Theme.line
         }
         Rectangle {
-            y: 13
+            y: stage.midY - 14
             width: 28
             height: 28
             radius: 14
@@ -60,15 +61,15 @@ ApplicationWindow {
             Text {
                 anchors.centerIn: parent
                 text: stage.stateName === "success" ? "✓" : stage.stateName === "failed" ? "!" : stage.number
-                color: ({ running: "white", success: Theme.success,
+                color: ({ running: Theme.onPrimary, success: Theme.success,
                           failed: Theme.danger })[stage.stateName] || Theme.textMuted
                 font.weight: Font.DemiBold
             }
         }
         Text {
             x: 39
-            y: 12
-            height: 30
+            y: stage.midY - 17
+            height: 34
             verticalAlignment: Text.AlignVCenter
             text: stage.title
             color: stage.stateName === "running" ? Theme.primary : Theme.text
@@ -77,9 +78,9 @@ ApplicationWindow {
         Flow {
             id: steps
             x: 132
-            y: 12
+            y: stage.midY - 17
             width: parent.width - x
-            spacing: 5
+            spacing: 8
             Repeater {
                 model: stage.number === 1 ? ui.navPills.length : stage.stepIds
                 StepPill {
@@ -89,7 +90,7 @@ ApplicationWindow {
                     tip: info.tooltip
                     stepState: info.state
                     stepNumber: stage.number === 2 ? 0 : index + 1
-                    compact: stage.number === 1 && steps.width < 620
+                    compact: stage.number === 1 && steps.width < 640
                     onClicked: stepKey ? backend.runStep(stepKey) : backend.jumpToStep(index)
                 }
             }
@@ -121,37 +122,18 @@ ApplicationWindow {
         }
     }
 
+    Binding { target: Theme; property: "dark"; value: ui.darkMode }
+
     property bool logsOnly: false
     onLogsOnlyChanged: {
         if (logsOnly && logText.selectedText === "")
             Qt.callLater(window.scrollLogToEnd)
     }
 
-    component AppMark: Rectangle {
-        radius: width * 0.28
-        color: Theme.primary
-        Shape {
-            width: 40
-            height: 40
-            anchors.centerIn: parent
-            scale: parent.width / 40
-            preferredRendererType: Shape.CurveRenderer
-            ShapePath {
-                strokeWidth: -1
-                fillColor: "#FFFFFF"
-                PathSvg { path: "M20 5 L29 20 L24 20 L20 13 L16 20 L11 20 Z" }
-            }
-            ShapePath {
-                strokeWidth: -1
-                fillColor: "#A8CEFF"
-                PathSvg { path: "M7 19 L16 25 L7 31 Z M33 19 L33 31 L24 25 Z" }
-            }
-            ShapePath {
-                strokeWidth: -1
-                fillColor: "#FFFFFF"
-                PathSvg { path: "M8 32 L17.5 26 L20 27.6 L22.5 26 L32 32 Z M12 22 L28 22 L20 25.8 Z" }
-            }
-        }
+    component AppMark: Image {
+        source: "app-icon.svg"
+        sourceSize: Qt.size(192, 192)
+        mipmap: true
     }
 
     component RailAction: T.Button {
@@ -208,7 +190,6 @@ ApplicationWindow {
         }
         RailAction { text: "概览"; symbol: "\uE80F"; selected: !window.logsOnly; onClicked: window.logsOnly = false }
         RailAction { text: "日志"; symbol: "\uE9D5"; selected: window.logsOnly; onClicked: window.logsOnly = true }
-        RailAction { text: "采集模板"; symbol: "\uE722"; onClicked: captureDialog.open() }
         Item { Layout.fillHeight: true }
         RailAction { text: "设置"; symbol: "\uE713"; onClicked: settingsDialog.open() }
         RailAction { text: "关于"; symbol: "\uE946"; onClicked: aboutDialog.open() }
@@ -250,6 +231,15 @@ ApplicationWindow {
             Text { text: window.logsOnly ? "运行日志" : "概览"; font.pixelSize: 21; font.weight: Font.DemiBold; color: Theme.text }
             Item { Layout.fillWidth: true }
             AppButton {
+                visible: !window.logsOnly
+                enabled: !ui.controlsLocked
+                kind: "ghost"
+                glyph: "\uE722"
+                text: "采集模板"
+                tip: "截取游戏画面，保存为识别模板"
+                onClicked: captureDialog.open()
+            }
+            AppButton {
                 visible: !ui.gameDir
                 kind: "soft"
                 glyph: "\uE713"
@@ -263,7 +253,7 @@ ApplicationWindow {
                 color: ui.connected ? Theme.success : Theme.warning
             }
             Text {
-                text: bindArea.pressed ? "松开完成绑定" : ui.connected ? "WeGame 已连接" : "WeGame 未连接"
+                text: bindArea.pressed ? "松开鼠标绑定" : ui.connected ? "WeGame 已连接" : "WeGame 未连接"
                 color: Theme.textSecondary
                 font.pixelSize: 12
                 MouseArea {
@@ -278,7 +268,7 @@ ApplicationWindow {
                 }
                 Tip {
                     visible: bindArea.containsMouse && !bindArea.pressed
-                    text: [ui.connTitle, ui.connSubtitle, ui.connTooltip, "拖到 WeGame 窗口手动绑定"].filter(Boolean).join("\n")
+                    text: [ui.connTitle, ui.connSubtitle, ui.connTooltip, "拖到 WeGame 窗口即可绑定"].filter(Boolean).join("\n")
                 }
             }
         }
@@ -294,9 +284,9 @@ ApplicationWindow {
                 Layout.preferredWidth: 284
                 Segmented {
                     Layout.fillWidth: true
-                    options: [{ label: "半自动", value: "semi_auto" }, { label: "全自动·开发中", value: "full_auto" }]
-                    segmentWidth: 96
-                    tip: "全自动模式目前只执行到第四阶段的地图恢复请求。"
+                    options: [{ label: "半自动", value: "semi_auto" }, { label: "全自动（开发中）", value: "full_auto" }]
+                    segmentWidth: 104
+                    tip: "目前只支持到恢复地图这一步。"
                     value: ui.operationMode
                     onChosen: (value) => backend.setOperationMode(value)
                 }
@@ -318,12 +308,12 @@ ApplicationWindow {
                     segmentWidth: 78
                     options: [{ label: "长弓溪谷", value: "changgong" }, { label: "AZ3", value: "az3" }]
                     value: ui.mapId
-                    tip: ui.mapEnabled ? "" : "任务执行或保留继续进度时不能切换地图"
+                    tip: ui.mapEnabled ? "" : "切换地图前，请先停止任务并重置进度"
                     onChosen: (value) => backend.setMapId(value)
                 }
             }
             OptionCard {
-                label: "匹配选项"
+                label: "组队"
                 symbol: "\uE716"
                 Layout.preferredWidth: 174
                 T.Switch {
@@ -331,7 +321,7 @@ ApplicationWindow {
                     Layout.fillWidth: true
                     implicitHeight: 34
                     implicitWidth: implicitContentWidth + 48
-                    text: "检查补齐队友"
+                    text: "自动补齐队友"
                     hoverEnabled: true
                     contentItem: Text {
                         text: fillToggle.text
@@ -345,18 +335,18 @@ ApplicationWindow {
                         height: 22
                         radius: 11
                         opacity: fillToggle.enabled ? 1 : 0.5
-                        color: fillToggle.checked ? Theme.primary : "#CBD5E1"
+                        color: fillToggle.checked ? Theme.primary : Theme.track
                         Rectangle {
                             x: 3 + fillToggle.visualPosition * 16
                             y: 3
                             width: 16
                             height: 16
                             radius: 8
-                            color: "white"
+                            color: fillToggle.checked ? Theme.onPrimary : Theme.card
                             Behavior on x { NumberAnimation { duration: Theme.fast } }
                         }
                     }
-                    Tip { visible: fillToggle.hovered; text: "行动前检查补齐队友，未勾选时自动开启" }
+                    Tip { visible: fillToggle.hovered; text: "行动前自动补齐队友，未勾选时自动开启" }
                     checked: ui.fillTeammates
                     onToggled: {
                         backend.setFillTeammates(checked)
@@ -439,6 +429,8 @@ ApplicationWindow {
                         anchors.left: parent.left
                         anchors.right: parent.right
                         anchors.top: parent.top
+                        anchors.bottom: parent.bottom
+                        anchors.bottomMargin: 14
                         anchors.leftMargin: 16
                         anchors.rightMargin: 16
                         anchors.topMargin: 14
@@ -450,7 +442,7 @@ ApplicationWindow {
                             Layout.bottomMargin: 8
                             spacing: 8
 
-                            SectionTitle { text: "执行流程" }
+                            SectionTitle { text: "任务步骤" }
                             Rectangle {
                                 visible: !window.semiAuto
                                 implicitHeight: 24
@@ -473,50 +465,50 @@ ApplicationWindow {
                                 options: [{ label: "单步", value: "step" }, { label: "阶段", value: "stage" },
                                           { label: "连续", value: "continuous" }]
                                 value: ui.executionMode
-                                tip: "单步：完成一个动作后暂停；阶段：完成当前阶段后停止；连续：衔接后续阶段"
+                                tip: "单步只跑一步，阶段跑完当前阶段，连续一直跑到任务结束。"
                                 onChosen: (value) => backend.setExecutionMode(value)
                             }
                             AppButton {
                                 kind: "soft"
                                 glyph: ""
-                                text: "接管导航"
-                                tip: "检测游戏窗口并自动推进游戏菜单与模式步骤"
+                                text: "接管游戏"
+                                tip: "从当前游戏画面继续，跳过启动步骤"
                                 onClicked: backend.takeoverNavigation()
                             }
                             AppButton {
                                 kind: "ghost"
                                 glyph: ""
-                                text: "重置状态"
+                                text: "重置进度"
                                 enabled: !ui.controlsLocked && (!ui.stopEnabled || ui.paused)
-                                tip: "重置所有步骤状态为待命"
+                                tip: "清除当前进度，从头开始"
                                 onClicked: backend.resetStates()
                             }
                         }
 
                         Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.line }
-                        Stage { number: 1; title: "游戏导航" }
-                        Stage { number: 2; title: "隔离 Pak"; stepIds: ["rename_pak", "open_paks"] }
+                        Stage { number: 1; title: "进图准备" }
+                        Stage { number: 2; title: "屏蔽地图"; stepIds: ["rename_pak", "open_paks"] }
                         Stage {
                             number: 3
-                            title: "资源与重启"
+                            title: "重启游戏"
                             stepIds: ["wait_wegame", "click_more", "assets_manage", "delete_map", "restart_game"]
                         }
                         Stage {
                             number: 4
-                            title: "返回与恢复"
+                            title: "恢复地图"
                             stepIds: window.semiAuto ? ["detect_result", "restore_pak", "redownload_map", "warehouse"]
                                                   : ["detect_result", "restore_pak", "redownload_map"]
                         }
                         Stage {
                             visible: !window.semiAuto
                             number: 5
-                            title: "战备整备"
+                            title: "配装"
                             stepIds: ["claim_mail", "select_safebox", "custom_loadout"]
                         }
                         Stage {
                             visible: !window.semiAuto
                             number: 6
-                            title: "重连与循环"
+                            title: "重连对局"
                             stepIds: ["wait_map_recovery", "switch_mode_reconnect", "suicide_exit", "loop_stage_one"]
                         }
                     }
@@ -539,13 +531,13 @@ ApplicationWindow {
                         Layout.fillHeight: false
                         spacing: 6
 
-                        SectionTitle { text: "全部记录" }
+                        SectionTitle { text: "本次运行" }
                         Item { Layout.fillWidth: true }
                         AppButton {
                             kind: "ghost"
                             glyph: ""
                             text: "复制"
-                            tip: "复制当前所有运行日志"
+                            tip: "复制全部日志"
                             implicitHeight: 30
                             onClicked: backend.copyLog()
                         }
@@ -553,7 +545,7 @@ ApplicationWindow {
                             kind: "ghost"
                             glyph: ""
                             text: "清空"
-                            tip: "清空当前显示的日志"
+                            tip: "清空日志"
                             implicitHeight: 30
                             onClicked: backend.clearLog()
                         }
@@ -663,18 +655,18 @@ ApplicationWindow {
                 Field {
                     Layout.fillWidth: true
                     text: ui.gameDir
-                    placeholderText: "请选择包含 DeltaForce 文件夹的安装目录"
+                    placeholderText: "选择包含 DeltaForce 文件夹的目录"
                     onEditingFinished: backend.setGameDir(text)
                 }
                 AppButton { text: "浏览…"; onClicked: backend.chooseGameDir() }
             }
-            Text { text: "WeGame 会自动连接。需要手动绑定时，将顶部连接状态拖到 WeGame 窗口。"; color: Theme.textMuted }
+            Text { text: "未自动连接时，把右上角的连接状态拖到 WeGame 窗口。"; color: Theme.textMuted }
 
             Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.line }
             RowLayout {
                 SectionTitle { text: "软件更新" }
                 Item { Layout.fillWidth: true }
-                Text { text: "当前版本  " + ui.appVersion; color: Theme.textMuted }
+                Text { text: "版本 " + ui.appVersion; color: Theme.textMuted }
             }
             RowLayout {
                 Layout.fillWidth: true
@@ -704,7 +696,7 @@ ApplicationWindow {
                 }
             }
             Check {
-                text: "自动安装更新（任务空闲时）"
+                text: "空闲时自动安装更新"
                 checked: ui.autoUpdate
                 onToggled: {
                     backend.setAutoUpdate(checked)
@@ -825,7 +817,7 @@ ApplicationWindow {
                 spacing: 6
 
                 Text {
-                    text: "循环次数（0 表示无限循环）"
+                    text: "循环次数（填 0 不限次数）"
                     color: Theme.textSecondary
                     font.weight: Font.Medium
                 }
@@ -870,7 +862,7 @@ ApplicationWindow {
                 spacing: 6
 
                 Text {
-                    text: "目标安全箱规格"
+                    text: "安全箱"
                     color: Theme.textSecondary
                     font.weight: Font.Medium
                 }
@@ -887,7 +879,7 @@ ApplicationWindow {
                 }
                 Text {
                     Layout.fillWidth: true
-                    text: "大退删地图重进后安全箱会重置为 2 格，设置后会在阶段五自动切回目标规格。"
+                    text: "重进游戏后安全箱会恢复为 2 格。此选项尚未生效。"
                     color: Theme.textMuted
                     font.pixelSize: 12
                     wrapMode: Text.Wrap
@@ -909,7 +901,7 @@ ApplicationWindow {
                 Text {
                     Layout.fillWidth: true
                     Layout.leftMargin: 26
-                    text: "用于领回上一轮卡进邮件的金胸挂、红包等无法在交易行购买的物品。"
+                    text: "领取上轮邮件中的金胸挂、红包等物品。此选项尚未生效。"
                     color: Theme.textMuted
                     font.pixelSize: 12
                     wrapMode: Text.Wrap
@@ -953,7 +945,7 @@ ApplicationWindow {
             SectionTitle { text: "采集模板" }
             Text {
                 Layout.fillWidth: true
-                text: "输入模板名称（不含 .png），然后框选目标区域；框选时按 Esc 取消。同名模板会被覆盖。"
+                text: "输入名称后框选画面，按 Esc 取消。无需填写 .png，同名模板会被覆盖。"
                 color: Theme.textMuted
                 wrapMode: Text.Wrap
             }

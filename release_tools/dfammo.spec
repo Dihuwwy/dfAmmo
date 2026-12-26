@@ -31,11 +31,10 @@ unused = re.compile(
     # Keep qwindows for the desktop and qoffscreen for the build smoke test.
     r"|plugins/platforms/q(?:direct2d|minimal)\.dll"
     # QML is local. Updates use Python HTTPS, not Qt's network backends.
-    r"|plugins/(?:networkinformation|tls|iconengines)/"
-    r"|Qt6Svg\.dll"
-    # Interface text is written in Chinese already; only ICO and the built-in PNG are loaded.
+    r"|plugins/(?:networkinformation|tls)/"
+    # Keep the Windows icon and the scalable QML logo.
     r"|translations/"
-    r"|plugins/imageformats/q(?!ico)\w+\.dll"
+    r"|plugins/imageformats/q(?!(?:ico|svg)\.dll)\w+\.dll"
     r")"
     # OpenCV loads FFmpeg only for video; Pillow is used for screen grabs and PNG alone.
     r"|cv2/opencv_videoio_ffmpeg\w*\.dll"

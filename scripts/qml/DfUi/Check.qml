@@ -17,16 +17,16 @@ T.CheckBox {
         width: 18
         height: 18
         radius: 6
-        color: !control.enabled ? "#E9ECF2"
+        color: !control.enabled ? Theme.fill
              : control.checked ? (control.hovered ? Theme.primaryHover : Theme.primary)
-             : control.hovered ? "#D0D7E5" : "#DDE2EC"
+             : control.hovered ? Theme.textMuted : Theme.track
         Behavior on color { ColorAnimation { duration: Theme.fast } }
 
         Glyph {
             anchors.centerIn: parent
             code: ""
             font.pixelSize: 11
-            color: "#FFFFFF"
+            color: Theme.onPrimary
             scale: control.checked ? 1 : 0
             Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutBack } }
         }

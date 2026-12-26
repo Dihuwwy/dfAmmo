@@ -53,17 +53,17 @@ class ActionsMixin:
         """Create idle step, navigation pill and stage state for the configured map."""
         map_name = self.config.map_name
         steps = {
-            "nav_game": ("接管导航", ""),
+            "nav_game": ("接管游戏", "从当前游戏画面继续"),
             "rename_pak": ("屏蔽 Pak", ""),
-            "open_paks": ("浏览 Paks 目录", "在资源管理器中打开 Paks 补丁文件夹"),
-            "wait_wegame": ("等待启动按钮", "等待 WeGame 客户端回到启动按钮可用状态"),
-            "click_more": ("选项菜单 (...)", "点击 WeGame 游戏主页右侧的更多操作 (...) 按钮"),
-            "assets_manage": ("资源包管理", "点击弹出菜单中的“游戏资源包管理”项"),
-            "delete_map": (f"删除{map_name}", "在资源管理窗口中删除目标地图资源"),
-            "restart_game": ("重新启动游戏", "在 WeGame 中点击启动按钮重新拉起三角洲行动"),
-            "detect_result": ("确认进大厅", ""),
+            "open_paks": ("打开文件夹", "打开游戏的 Paks 文件夹"),
+            "wait_wegame": ("等待就绪", "等待 WeGame 显示启动按钮"),
+            "click_more": ("更多", "打开启动按钮旁的更多菜单"),
+            "assets_manage": ("资源包管理", "打开游戏资源包管理器"),
+            "delete_map": (f"删除{map_name}", "在 WeGame 中删除所选地图的资源包"),
+            "restart_game": ("重新启动游戏", "从 WeGame 再次启动游戏"),
+            "detect_result": ("返回大厅", ""),
             "restore_pak": ("恢复 Pak", ""),
-            "redownload_map": ("恢复地图", ""),
+            "redownload_map": ("下载地图", "在游戏里重新下载地图"),
             "warehouse": ("进入仓库", ""),
             "claim_mail": ("领取邮件", "全自动模式：第 2 轮起在配装前领取邮件中的金胸挂/红包（待实现）"),
             "select_safebox": ("切换安全箱", "全自动模式：在仓库界面将安全箱切换为 4/6/9 格（待实现）"),
@@ -102,7 +102,7 @@ class ActionsMixin:
             steps={step_id: {"text": info["title"], "state": info["state"], "tooltip": info["tooltip"]}
                    for step_id, info in self._steps.items()},
             navPills=[{"text": label or short_map, "state": state,
-                       "tooltip": f"跳转至第 {index + 1} 步执行：【{navigator_steps[index].name}】"}
+                       "tooltip": f"第 {index + 1} 步 · {navigator_steps[index].name}"}
                       for index, (label, state) in enumerate(zip(self._nav_step_labels, self._nav_states))],
             stages=list(self._stages),
         )
@@ -120,7 +120,7 @@ class ActionsMixin:
             return False
         self.workflow.control.paused.clear()
         self.set_step_state(step_id, "running")
-        self.write_log(f"调试：{start_msg}")
+        self.write_log(start_msg)
         try:
             result = yield partial(self.workflow.progress.run, "action", action_fn)
         except ControlInterrupted:
@@ -129,10 +129,10 @@ class ActionsMixin:
             if step_id == "delete_map" and "confirm" in self.workflow.progress.completed:
                 fail_label = "关闭资源包管理器"
             self.set_step_state(step_id, "failed", str(exc))
-            self.write_log(f"调试：{fail_label}失败：{exc}")
+            self.write_log(f"{fail_label}失败：{exc}")
             return False
         self.set_step_state(step_id, "success")
-        self.write_log(f"调试：{success_msg(result) if callable(success_msg) else success_msg}")
+        self.write_log(success_msg(result) if callable(success_msg) else success_msg)
         return True
 
     def _wegame_steps(self):
@@ -141,15 +141,15 @@ class ActionsMixin:
         return {
             "wait_wegame": ("等待 WeGame 就绪...",
                 partial(client.wait_ready, window, cfg.wegame_ready_timeout_seconds),
-                "WeGame 启动控件已就绪。", "等待 WeGame 启动按钮", 0),
+                "WeGame 已显示启动按钮。", "等待 WeGame 启动按钮", 0),
             "click_more": ("打开 WeGame 更多菜单...", partial(client.more, window),
                 "更多菜单已打开。", "打开更多菜单", 0),
             "assets_manage": ("打开游戏资源包管理...", partial(client.open_manager, window),
                 "已打开资源包管理。", "打开资源包管理", 0),
-            "delete_map": (f"查找{cfg.map_name}资源控件...", partial(client.delete_map, cfg),
+            "delete_map": (f"查找{cfg.map_name}资源包…", partial(client.delete_map, cfg),
                 "删除确认弹窗已消失，资源包管理器已关闭。", f"删除{cfg.map_name}", 0),
             "restart_game": ("重新启动游戏...", partial(client.launch, window),
-                "已通过 UIA 调用 WeGame 启动按钮。", "重新启动游戏", 0),
+                "已点击 WeGame 启动按钮。", "重新启动游戏", 0),
         }
 
     def run_step(self, step_id: str) -> None:
@@ -176,22 +176,32 @@ class ActionsMixin:
         self._flush_log_buffer()
         if self._log_lines:
             QApplication.clipboard().setText("\n".join(plain for plain, _ in self._log_lines))
-            self.write_log("已复制全部运行日志到剪贴板。")
+            self.write_log("日志已复制。")
 
     def write_log(self, message: str) -> None:
         """Append a timestamped message to the log buffer."""
         timestamp = time.strftime("%H:%M:%S")
-        color = "#334155"
+        level = "info"
         if any(word in message for word in ("失败", "错误", "异常")):
-            color = "#B42318"
-        elif any(word in message for word in ("请先", "警告", "提示", "未检测", "未绑定", "超时")):
-            color = "#945200"
+            level = "error"
+        elif any(word in message for word in ("请先", "警告", "提示", "未检测", "未绑定", "未找到", "超时")):
+            level = "warning"
         elif any(word in message for word in ("成功", "完成", "已恢复", "已连接")):
-            color = "#166534"
-        self._log_buffer.append((
-            f"[{timestamp}] {message}",
-            f'<span style="color:#64748B;">[{timestamp}]</span> '
-            f'<span style="color:{color};">{escape(message).replace(chr(10), "<br>")}</span>'))
+            level = "success"
+        self._log_buffer.append((f"[{timestamp}] {message}", level))
+
+    def _log_html(self, lines) -> str:
+        dark = self._ui_state["darkMode"]
+        muted = "#A1ADBF" if dark else "#64748B"
+        colors = {"info": "#CED4DF" if dark else "#334155",
+                  "error": "#FFB4AB" if dark else "#B42318",
+                  "warning": "#F8C56B" if dark else "#945200",
+                  "success": "#83D6A6" if dark else "#166534"}
+        return "<br>".join(
+            f'<span style="color:{muted}">{line[:10]}</span> '
+            f'<span style="color:{colors[level]}">{escape(line[11:]).replace(chr(10), "<br>")}</span>'
+            for line, level in lines
+        )
 
     def _flush_log_buffer(self) -> None:
         """Send buffered entries to the view in one batch, keeping the last 800."""
@@ -201,9 +211,9 @@ class ActionsMixin:
         self._log_lines.extend(lines)
         if len(self._log_lines) > 1000:
             del self._log_lines[:-800]
-            self.logReset.emit("<br>".join(html for _, html in self._log_lines))
+            self.logReset.emit(self._log_html(self._log_lines))
         else:
-            self.logAppended.emit("<br>".join(html for _, html in lines))
+            self.logAppended.emit(self._log_html(lines))
 
     # ── Window Binding ───────────────────────────────────────────────────────
 
@@ -252,14 +262,14 @@ class ActionsMixin:
 
     def _offer_continue(self, step: str) -> None:
         self._resume_step = step
-        self.write_log("已停在步骤边界，点击“继续”或按 Ctrl+F12 执行下一步。")
+        self.write_log("已暂停。点击“继续”或按 Ctrl+F12 执行下一步。")
 
     def continue_navigation(self) -> None:
         if not (self.workflow.is_navigation_paused or self._resume_step):
-            self.write_log("当前没有待继续的步骤，请先启动流程或选择一个步骤。")
+            self.write_log("没有可继续的任务。")
             return
         if self.task_runner.busy:
-            self.write_log("当前操作正在收尾，请稍候再继续。")
+            self.write_log("请等当前操作结束后再继续。")
         else:
             self.workflow.control.paused.clear()
             if self._resume_step:
@@ -272,7 +282,7 @@ class ActionsMixin:
         step = self._resume_step
         self._resume_step = None
         self._continue_after_navigation = self.is_continuous_mode
-        self.write_log(f"继续执行步骤：{step}；已完成的小操作会跳过。")
+        self.write_log("从上次中断的位置继续。")
         if step == "launch":
             yield from self.start_card_mail.__wrapped__(self, resume=True)
         elif step == "next_round":
@@ -460,7 +470,7 @@ class ActionsMixin:
             self.write_log("模板名称不能为空。")
             return
 
-        self.write_log("开始采集模板，请框选目标元素区域。")
+        self.write_log("请框选要保存的画面。")
         self._hide_window()
 
         self.capture_overlay = TemplateCaptureOverlay()
@@ -529,18 +539,18 @@ class ActionsMixin:
         game_process = (yield lambda: self.workflow.find_game_process())
         if game_process is not None:
             self.write_log(
-                "检测到三角洲行动游戏已在运行中："
-                f"{game_process.name} | pid={game_process.process_id}，直接接管导航！"
+                "游戏已运行，正在接管："
+                f"{game_process.name} | pid={game_process.process_id}"
             )
             yield from self._begin_navigation(game_process)
             return
 
         if self.bound_window is None:
-            self.write_log("[提示] 未检测到运行中的游戏，且尚未绑定 WeGame 窗口。")
-            self.write_log("[提示] 请先按住上方「拖拽至 WeGame 窗口绑定」按钮完成绑定，以自动拉起游戏。")
+            self.write_log("游戏未启动，WeGame 未连接。")
+            self.write_log("请把右上角的连接状态拖到 WeGame 窗口。")
             return
 
-        self.write_log("正在通过 UIA 调用 WeGame 启动按钮...")
+        self.write_log("正在从 WeGame 启动游戏…")
         try:
             yield partial(self.workflow.progress.run, "launch",
                           partial(self.workflow.wegame.launch, self.bound_window))
@@ -553,8 +563,8 @@ class ActionsMixin:
 
         self._set_running_controls(True)
         self.game_process_deadline = time.monotonic() + self.config.game_process_timeout_seconds
-        self.write_log("正在等待三角洲行动游戏进程...")
-        self._set_status("等待游戏启动...", "running")
+        self.write_log("等待游戏进程…")
+        self._set_status("等待游戏启动…", "running")
         self.game_process_timer.start()
         yield from self._check_game_process_tasks()
 
@@ -637,7 +647,7 @@ class ActionsMixin:
             self.workflow.game_navigator.pause()
             self.workflow.control.paused.set()
             self._set_pause_button_state(True)
-            self.write_log("单步完成，已暂停。按 Ctrl+F12 或点击继续执行下一步。")
+            self.write_log("单步完成。点击“继续”或按 Ctrl+F12 执行下一步。")
             return
         if event.status == NavigationStatus.PAUSED:
             self.navigation_timer.stop()
@@ -743,7 +753,7 @@ class ActionsMixin:
             self.write_log(f"未能识别 WeGame 当前画面，按原步骤继续：{exc}")
             return step
         if located != step:
-            self.write_log(f"[对齐] WeGame 画面处于【{self._steps[located]['title']}】，从该步骤继续。")
+            self.write_log(f"从「{self._steps[located]['title']}」继续。")
         elif step != "delete_map":
             # The click may have been sent without taking effect; the screen says it is still due.
             progress.completed.pop("action", None)
@@ -760,7 +770,7 @@ class ActionsMixin:
             return
         if start_step == "detect_result":
             self.set_step_state("detect_result", "running")
-            self.write_log("第四阶段第 1 步：确认提示、选择模式、再次确认并进入大厅...")
+            self.write_log("正在返回烽火大厅…")
             try:
                 matched = yield lambda: self.workflow.detect_stage_four_result(
                     self.config.reconnect_notice_template, self.config.game_confirm_template,
@@ -807,7 +817,7 @@ class ActionsMixin:
                 return
         if self.config.operation_mode != "semi_auto":
             if not FULL_AUTO_READY:
-                self._set_status("全自动后续步骤开发中", "idle")
+                self._set_status("已发起地图下载，后续步骤暂未开放", "idle")
                 self.write_log("全自动阶段五、六尚未开放，已停止执行。")
                 return
             full_auto_start = start_step if start_step in self._full_auto_step_ids else self._full_auto_step_ids[0]
@@ -817,7 +827,7 @@ class ActionsMixin:
             )
             return
         self.set_step_state("warehouse", "running")
-        self.write_log("第四阶段第 4 步：进入仓库并确认提示...")
+        self.write_log("正在进入仓库…")
         try:
             yield lambda: self.workflow.enter_stage_four_warehouse(
                 self.config.warehouse_notice_template, self.config.game_confirm_template,
@@ -829,8 +839,8 @@ class ActionsMixin:
             self.write_log(f"第四阶段仓库确认失败：{exc}")
             return
         self.set_step_state("warehouse", "success")
-        self._set_status("半自动已完成", "success")
-        self.write_log("半自动流程已结束，不再执行后续步骤或循环。请手动穿戴装备，等待地图恢复后切换全面战场并重连。")
+        self._set_status("已进入仓库，请手动配装", "success")
+        self.write_log("已进入仓库。请手动配装，等地图恢复后切到全面战场重连。")
 
     def _full_auto_steps(self):
         """Action definitions for full-auto steps after redownload_map."""
@@ -921,7 +931,7 @@ class ActionsMixin:
                 raise
             except Exception as exc:
                 self.set_step_state(step_id, "failed", str(exc))
-                self.write_log(f"全自动【{fail_label}】失败：{exc}")
+                self.write_log(f"{fail_label}失败：{exc}")
                 return
             self.set_step_state(step_id, "success")
             self.write_log(success_msg)
@@ -931,7 +941,7 @@ class ActionsMixin:
 
     def _run_stage_four_redownload_tasks(self):
         self.set_step_state("redownload_map", "running")
-        self.write_log(f"第四阶段第 3 步：选择{self.config.map_name}、点击下载，再按两次 ESC...")
+        self.write_log(f"正在恢复{self.config.map_name}…")
         try:
             yield lambda: self.workflow.redownload_stage_four_map(
                 self.config.map_template(self.config.redownload_map_choice_template), self.config.map_template(self.config.redownload_map_panel_template),
@@ -964,8 +974,8 @@ class ActionsMixin:
         self._publish_steps()
         if state == "skipped":
             return
-        prefix = {"running": "正在执行", "success": "步骤完成", "failed": "步骤失败"}
-        text = f"{prefix[state]}：{title}" if state in prefix else "待命就绪"
+        prefix = {"running": "进行中", "success": "已完成", "failed": "失败"}
+        text = f"{prefix[state]}：{title}" if state in prefix else "准备就绪"
         self._set_status(text, state if state in prefix else "idle",
                          f"失败详情：{detail}" if state == "failed" and detail else "")
 
@@ -981,7 +991,7 @@ class ActionsMixin:
         self._set_ui(mapEnabled=not self._automation_active(),
                      continueEnabled=self.workflow.is_navigation_paused)
         self._build_steps()
-        self._set_status("待命就绪", "idle")
+        self._set_status("准备就绪", "idle")
         self._sync_pak_button_state()
 
     @property
@@ -1002,12 +1012,12 @@ class ActionsMixin:
         self._set_ui(executionMode=mode)
         self._navigation_mode = mode
         self._continue_after_navigation = self.is_continuous_mode
-        self.write_log(f"执行模式已切换为：【{labels[mode]}】")
+        self.write_log(f"已切换到{labels[mode]}模式")
 
     def _dbg_require_bound(self) -> bool:
         """Return True if WeGame window is bound; log an error otherwise."""
         if not self._ensure_wegame_bound():
-            self.write_log("调试：需要先绑定 WeGame 窗口才能使用此功能。")
+            self.write_log("请先连接 WeGame。")
             return False
         return True
 
@@ -1019,21 +1029,21 @@ class ActionsMixin:
             return
         game_process = (yield lambda: self.workflow.find_game_process())
         if game_process is None:
-            self.write_log("调试：未检测到三角洲行动游戏进程，请先启动游戏再使用此功能。")
+            self.write_log("请先启动游戏。")
             self.set_step_state("nav_game", "failed", "未检测到游戏进程")
             return
 
         self._continue_after_navigation = self.is_continuous_mode
         self.set_step_state("nav_game", "running")
         self.write_log(
-            f"调试：检测到游戏进程 {game_process.name} | pid={game_process.process_id}，接管导航并自动对齐画面..."
+            f"检测到游戏进程 {game_process.name} | pid={game_process.process_id}，正在识别当前画面…"
         )
         if self.is_continuous_mode:
-            self.write_log("调试：已开启【连续模式】，导航完成后将自动衔接后续步骤。")
+            self.write_log("连续模式，导航结束后继续下一阶段。")
         elif self.execution_mode == "stage":
-            self.write_log("调试：阶段模式，完成游戏导航及退出后停止。")
+            self.write_log("阶段模式，退出游戏后停止。")
         else:
-            self.write_log("调试：单步模式，完成一个导航动作后暂停。")
+            self.write_log("单步模式，每步结束后暂停。")
         navigator = self.workflow.game_navigator
         initial_step = navigator.step_index if navigator.process_id == game_process.process_id else 0
         yield from self._begin_navigation(game_process, initial_step)
@@ -1046,12 +1056,12 @@ class ActionsMixin:
             return
         game_process = (yield lambda: self.workflow.find_game_process())
         if game_process is None:
-            self.write_log("未检测到三角洲行动游戏进程，请先启动游戏再点击步骤跳转。")
+            self.write_log("请先启动游戏，再选择步骤。")
             return
 
         target_step = self.workflow.game_navigator.steps[step_index]
         self.write_log(
-            f"【手动跳转】用户指定第 {step_index + 1} 步：【{target_step.name}】"
+            f"跳到第 {step_index + 1} 步 · {target_step.name}"
         )
         self._continue_after_navigation = self.is_continuous_mode
 
@@ -1091,7 +1101,7 @@ class ActionsMixin:
     def _dbg_rename_pak(self):
         self.workflow.control.paused.clear()
         if not self.config.game_install_dir:
-            self.write_log("调试：未配置游戏安装目录，请先填写安装目录。")
+            self.write_log("请先在设置中选择游戏目录。")
             self.set_step_state("rename_pak", "failed", "未配置游戏安装目录")
             return
 
@@ -1110,19 +1120,19 @@ class ActionsMixin:
                 yield lambda: self.workflow.require_paks_disabled(
                     self.config.game_install_dir, self.config.active_pak_names, blocked_action="后续流程")
                 self.set_step_state("rename_pak", "success")
-                self.write_log("调试：【已屏蔽 Pak】已重命名为 .disabled 状态（再点一次恢复正常）。")
+                self.write_log("已屏蔽 Pak，再点一次可恢复。")
                 if self.is_continuous_mode:
-                    self.write_log("连续模式：已屏蔽 Pak，继续执行阶段 3 WeGame 流程...")
+                    self.write_log("正在切回 WeGame…")
                     if self._ensure_wegame_bound():
                         yield from self._run_wegame_post_process_tasks()
                     else:
-                        self.write_log("调试：未绑定 WeGame 窗口，无法继续执行阶段 3。")
+                        self.write_log("未绑定 WeGame 窗口，无法继续执行阶段 3。")
                 else:
                     self._offer_continue("wait_wegame")
             else:
                 self.set_step_state("rename_pak", "idle")
-                self._set_status("步骤完成：恢复 Pak", "success")
-                self.write_log("调试：【已恢复 Pak】已去除 .disabled 后缀，文件恢复正常（再点一次重新屏蔽）。")
+                self._set_status("已完成：恢复 Pak", "success")
+                self.write_log("已恢复 Pak，再点一次可屏蔽。")
                 if self.is_continuous_mode:
                     self.write_log("连续模式：已恢复 Pak（未屏蔽），停止后续 WeGame 删包流程。")
 
@@ -1131,12 +1141,12 @@ class ActionsMixin:
             raise
         except Exception as exc:
             self.set_step_state("rename_pak", "failed", str(exc))
-            self.write_log(f"调试：操作 pak 文件失败：{exc}")
+            self.write_log(f"操作 pak 文件失败：{exc}")
             self._sync_pak_button_state()
 
     def _dbg_open_paks(self) -> None:
         if not self.config.game_install_dir:
-            self.write_log("调试：未配置游戏安装目录，请先填写安装目录。")
+            self.write_log("请先在设置中选择游戏目录。")
             self.set_step_state("open_paks", "failed", "未配置游戏安装目录")
             return
         paks_path = Workflow.get_paks_dir(self.config.game_install_dir)
@@ -1144,10 +1154,10 @@ class ActionsMixin:
         try:
             subprocess.Popen(["explorer", str(paks_path)])
             self.set_step_state("open_paks", "success")
-            self.write_log(f"调试：已打开 Paks 目录：{paks_path}")
+            self.write_log(f"已打开 Paks 目录：{paks_path}")
         except OSError as exc:
             self.set_step_state("open_paks", "failed", str(exc))
-            self.write_log(f"调试：打开 Paks 目录失败：{exc}")
+            self.write_log(f"打开 Paks 目录失败：{exc}")
 
     _run_debug_step_tasks = _run_debug_step.__wrapped__
     _advance_game_navigation_tasks = advance_game_navigation.__wrapped__
