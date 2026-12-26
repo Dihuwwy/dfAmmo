@@ -303,6 +303,15 @@ class UpdateService:
                 if version_tuple(version) != version_tuple(release.version) or not (payload / "scripts" / "update_apply.py").is_file():
                     raise ValueError("新版源码的版本或更新模块不正确。")
                 commit = git_command(payload, "rev-parse", "HEAD")
+                if mode == "clone":
+                    # Compare local PNGs with the installed release, not the incoming one.
+                    try:
+                        git_command(payload, "fetch", "--depth=1", "origin", f"refs/tags/v{self.version}")
+                        tree = git_command(payload, "ls-tree", "-r", "FETCH_HEAD", "--", "assets/templates")
+                    except (RuntimeError, subprocess.TimeoutExpired):
+                        self.report("无法读取旧版模板清单，本次保留已有的同名模板。")
+                        tree = ""
+                    (job / "templates.tree").write_text(tree, encoding="utf-8")
                 if mode == "git":
                     git_command(self.root, "fetch", "--no-tags", REPO_URL + ".git",
                                 f"refs/tags/{release.tag}:refs/dfammo-updates/{release.tag}")

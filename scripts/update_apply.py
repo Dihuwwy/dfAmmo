@@ -63,7 +63,8 @@ def replace_file(source: Path, target: Path, root: Path) -> None:
 
 def apply_files(root: Path, payload: Path, backup: Path, portable: bool = True) -> None:
     old_info = json.loads((root / "release_info.json").read_text(encoding="utf-8")) if (root / "release_info.json").is_file() else {}
-    incoming = {path.relative_to(payload).as_posix(): path for path in payload.rglob("*") if path.is_file()}
+    incoming = {path.relative_to(payload).as_posix(): path for path in payload.rglob("*")
+                if path.relative_to(payload).parts[0].casefold() != ".git" and path.is_file()}
     if any(is_link(path) for path in incoming.values()):
         raise ValueError("更新源不能包含符号链接。")
     if portable:
@@ -79,11 +80,21 @@ def apply_files(root: Path, payload: Path, backup: Path, portable: bool = True) 
             if name == "config.json" or name.startswith((".updates/", ".venv/")):
                 raise ValueError("源码更新包含个人配置或运行环境。")
     template_hashes = old_info.get("template_hashes", {})
+    tree = payload.parent / "templates.tree"
+    if not portable:
+        entries = tree.read_text(encoding="utf-8").splitlines() if tree.is_file() else []
+        template_hashes = {line.split("\t", 1)[1]: line.split()[2] for line in entries}
     protected = set()
     import hashlib
     for path in (root / "assets" / "templates").glob("*.png"):
         name = path.relative_to(root).as_posix()
-        if name not in template_hashes or hashlib.sha256(path.read_bytes()).hexdigest() != template_hashes[name]:
+        if name not in template_hashes:
+            protected.add(name.casefold())
+            continue
+        data = path.read_bytes()
+        # Git's blob ID includes the object type and byte length.
+        digest = (hashlib.sha256(data) if portable else hashlib.sha1(f"blob {len(data)}\0".encode() + data))
+        if digest.hexdigest() != template_hashes[name]:
             protected.add(name.casefold())
     incoming_names = {name.casefold() for name in incoming}
     obsolete = {name for name in previous if name.casefold() not in incoming_names}
