@@ -11,8 +11,8 @@ ApplicationWindow {
     readonly property bool semiAuto: ui.operationMode === "semi_auto"
 
     title: ui.windowTitle
-    width: 900
-    height: 684
+    width: 960
+    height: 730
     minimumWidth: 820
     minimumHeight: 560
     color: Theme.window
@@ -87,6 +87,7 @@ ApplicationWindow {
                     tip: info.tooltip
                     stepState: info.state
                     stepNumber: stage.number === 2 ? 0 : index + 1
+                    compact: stage.number === 1 && steps.width < 620
                     onClicked: stepKey ? backend.runStep(stepKey) : backend.jumpToStep(index)
                 }
             }
@@ -118,16 +119,112 @@ ApplicationWindow {
         }
     }
 
+    property bool logsOnly: false
+
+    component RailAction: T.Button {
+        id: railButton
+        required property string symbol
+        property bool selected: false
+        Layout.alignment: Qt.AlignHCenter
+        implicitWidth: 76
+        implicitHeight: 64
+        hoverEnabled: true
+        background: Item {
+            Rectangle {
+                anchors.horizontalCenter: parent.horizontalCenter
+                y: 3
+                width: 56
+                height: 32
+                radius: 16
+                color: railButton.selected || railButton.down ? Theme.primarySoftHover
+                     : railButton.hovered || railButton.activeFocus ? Theme.fillHover : "transparent"
+                Behavior on color { ColorAnimation { duration: Theme.fast } }
+                Glyph {
+                    anchors.centerIn: parent
+                    code: railButton.symbol
+                    font.pixelSize: 19
+                    color: railButton.selected ? Theme.primary : Theme.textSecondary
+                }
+            }
+        }
+        contentItem: Text {
+            text: railButton.text
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignBottom
+            bottomPadding: 7
+            font.pixelSize: 12
+            font.weight: railButton.selected ? Font.DemiBold : Font.Normal
+            color: railButton.selected ? Theme.primary : Theme.textSecondary
+        }
+    }
+
     ColumnLayout {
-        anchors.fill: parent
-        anchors.margins: 16
+        id: rail
+        anchors.left: parent.left
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        anchors.topMargin: 15
+        anchors.bottomMargin: 12
+        width: 84
+        spacing: 4
+        Image {
+            Layout.alignment: Qt.AlignHCenter
+            Layout.preferredWidth: 34
+            Layout.preferredHeight: 34
+            Layout.bottomMargin: 14
+            source: ui.iconUrl
+            sourceSize: Qt.size(72, 72)
+        }
+        RailAction { text: "概览"; symbol: "\uE80F"; selected: !window.logsOnly; onClicked: window.logsOnly = false }
+        RailAction { text: "日志"; symbol: "\uE9D5"; selected: window.logsOnly; onClicked: window.logsOnly = true }
+        RailAction { text: "采集模板"; symbol: "\uE722"; onClicked: captureDialog.open() }
+        Item { Layout.fillHeight: true }
+        RailAction { text: "设置"; symbol: "\uE713"; onClicked: settingsDialog.open() }
+        RailAction { text: "关于"; symbol: "\uE946"; onClicked: aboutDialog.open() }
+    }
+
+    component OptionCard: Card {
+        id: option
+        required property string label
+        required property string symbol
+        default property alias controls: optionRow.data
+        Layout.fillWidth: true
+        implicitHeight: 96
+        ColumnLayout {
+            anchors.fill: parent
+            anchors.margins: 14
+            spacing: 10
+            RowLayout {
+                spacing: 8
+                Glyph { code: option.symbol; color: Theme.primary; font.pixelSize: 16 }
+                SectionTitle { text: option.label }
+            }
+            RowLayout { id: optionRow; Layout.preferredHeight: 34; spacing: 6 }
+        }
+    }
+
+    ColumnLayout {
+        anchors.left: rail.right
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        anchors.rightMargin: 16
+        anchors.topMargin: 15
+        anchors.bottomMargin: 16
         spacing: 12
 
         RowLayout {
             Layout.fillWidth: true
             spacing: 8
-            Text { text: "dfAmmo"; font.pixelSize: 18; font.weight: Font.Bold; color: Theme.text }
-            Rectangle { Layout.leftMargin: 8; Layout.rightMargin: 8; implicitWidth: 1; implicitHeight: 16; color: Theme.line }
+            Text { text: window.logsOnly ? "运行日志" : "概览"; font.pixelSize: 21; font.weight: Font.DemiBold; color: Theme.text }
+            Item { Layout.fillWidth: true }
+            AppButton {
+                visible: !ui.gameDir
+                kind: "soft"
+                glyph: "\uE713"
+                text: "设置游戏目录"
+                onClicked: settingsDialog.open()
+            }
             Rectangle {
                 implicitWidth: 7
                 implicitHeight: 7
@@ -153,41 +250,20 @@ ApplicationWindow {
                     text: [ui.connTitle, ui.connSubtitle, ui.connTooltip, "拖到 WeGame 窗口手动绑定"].filter(Boolean).join("\n")
                 }
             }
-            Item { Layout.fillWidth: true }
-            AppButton {
-                kind: "ghost"
-                glyph: ""
-                text: "采集模板"
-                onClicked: captureDialog.open()
-            }
-            AppButton {
-                kind: ui.gameDir ? "ghost" : "soft"
-                glyph: ""
-                text: "设置"
-                tip: ui.gameDir || "请先设置游戏安装目录"
-                onClicked: settingsDialog.open()
-            }
-            AppButton {
-                kind: "ghost"
-                glyph: ""
-                tip: "关于 dfAmmo"
-                onClicked: aboutDialog.open()
-            }
         }
 
-        Card {
+        RowLayout {
+            visible: !window.logsOnly
+            enabled: !ui.controlsLocked
             Layout.fillWidth: true
-            implicitHeight: 62
-            RowLayout {
-                anchors.fill: parent
-                anchors.leftMargin: 16
-                anchors.rightMargin: 16
-                enabled: !ui.controlsLocked
-                spacing: 10
-                Text { text: "模式"; color: Theme.textMuted }
+            spacing: 12
+            OptionCard {
+                label: "运行模式"
+                symbol: "\uE9D9"
+                Layout.preferredWidth: 284
                 Segmented {
                     options: [{ label: "半自动", value: "semi_auto" }, { label: "全自动·开发中", value: "full_auto" }]
-                    segmentWidth: 101
+                    segmentWidth: 96
                     tip: "全自动模式目前只执行到第四阶段的地图恢复请求。"
                     value: ui.operationMode
                     onChosen: (value) => backend.setOperationMode(value)
@@ -199,8 +275,11 @@ ApplicationWindow {
                     tip: "全自动设置"
                     onClicked: fullAutoSheet.open()
                 }
-                Rectangle { Layout.leftMargin: 8; Layout.rightMargin: 8; implicitWidth: 1; implicitHeight: 18; color: Theme.line }
-                Text { text: "地图"; color: Theme.textMuted }
+            }
+            OptionCard {
+                label: "目标地图"
+                symbol: "\uE707"
+                Layout.preferredWidth: 218
                 Segmented {
                     enabled: ui.mapEnabled
                     segmentWidth: 78
@@ -209,7 +288,11 @@ ApplicationWindow {
                     tip: ui.mapEnabled ? "" : "任务执行或保留继续进度时不能切换地图"
                     onChosen: (value) => backend.setMapId(value)
                 }
-                Item { Layout.fillWidth: true }
+            }
+            OptionCard {
+                label: "匹配选项"
+                symbol: "\uE716"
+                Layout.preferredWidth: 174
                 Check {
                     text: "检查补齐队友"
                     tip: "行动前检查补齐队友，未勾选时自动开启"
@@ -222,46 +305,51 @@ ApplicationWindow {
             }
         }
 
-        // ── Actions ──────────────────────────────────────────────────────
-        RowLayout {
+        Card {
             Layout.fillWidth: true
-            Layout.fillHeight: false
-            spacing: 6
+            implicitHeight: 66
+            color: Theme.primarySoft
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: 18
+                anchors.rightMargin: 14
+                spacing: 8
 
-            AppButton {
-                kind: "primary"
-                glyph: ""
-                text: "开始卡邮件"
-                enabled: ui.startEnabled
-                onClicked: backend.startCardMail()
-            }
-            AppButton {
-                kind: ui.paused ? "soft" : "tonal"
-                glyph: ""
-                text: "继续"
-                tip: "继续执行 (Ctrl+F12)"
-                enabled: ui.continueEnabled
-                onClicked: backend.continueNavigation()
-            }
-            AppButton {
-                kind: "danger"
-                glyph: ""
-                text: "停止"
-                tip: "停止任务 (Shift+F12)"
-                enabled: ui.stopEnabled
-                onClicked: backend.emergencyStop()
-            }
-            Item { Layout.fillWidth: true }
-            Text {
-                Layout.maximumWidth: 360
-                text: ui.statusText
-                color: ({ running: Theme.primary, success: Theme.success, failed: Theme.danger })[ui.statusState] || Theme.textMuted
-                elide: Text.ElideRight
-                font.weight: Font.Medium
-                HoverHandler { id: statusHover }
-                Tip {
-                    visible: ui.statusTooltip !== "" && statusHover.hovered
-                    text: ui.statusTooltip
+                Text {
+                    Layout.fillWidth: true
+                    font.pixelSize: 15
+                    text: ui.statusText
+                    color: ({ running: Theme.primary, success: Theme.success, failed: Theme.danger })[ui.statusState] || Theme.text
+                    elide: Text.ElideRight
+                    font.weight: Font.Medium
+                    HoverHandler { id: statusHover }
+                    Tip {
+                        visible: ui.statusTooltip !== "" && statusHover.hovered
+                        text: ui.statusTooltip
+                    }
+                }
+                AppButton {
+                    kind: "primary"
+                    glyph: ""
+                    text: "开始卡邮件"
+                    enabled: ui.startEnabled
+                    onClicked: backend.startCardMail()
+                }
+                AppButton {
+                    kind: ui.paused ? "soft" : "tonal"
+                    glyph: ""
+                    text: "继续"
+                    tip: "继续执行 (Ctrl+F12)"
+                    enabled: ui.continueEnabled
+                    onClicked: backend.continueNavigation()
+                }
+                AppButton {
+                    kind: "danger"
+                    glyph: ""
+                    text: "停止"
+                    tip: "停止任务 (Shift+F12)"
+                    enabled: ui.stopEnabled
+                    onClicked: backend.emergencyStop()
                 }
             }
         }
@@ -289,8 +377,9 @@ ApplicationWindow {
 
             ScrollView {
                 id: stepperScroll
+                visible: !window.logsOnly
                 SplitView.preferredHeight: stepperCard.implicitHeight
-                SplitView.minimumHeight: 140
+                SplitView.minimumHeight: 124
                 contentWidth: availableWidth
                 contentHeight: stepperCard.implicitHeight
                 clip: true
@@ -408,7 +497,14 @@ ApplicationWindow {
                         Layout.fillHeight: false
                         spacing: 6
 
-                        SectionTitle { text: "运行日志" }
+                        SectionTitle { text: window.logsOnly ? "全部记录" : "运行日志" }
+                        AppButton {
+                            kind: "ghost"
+                            glyph: window.logsOnly ? "\uE73F" : "\uE740"
+                            tip: window.logsOnly ? "返回概览" : "展开日志"
+                            implicitHeight: 28
+                            onClicked: window.logsOnly = !window.logsOnly
+                        }
                         Item { Layout.fillWidth: true }
                         AppButton {
                             kind: "ghost"

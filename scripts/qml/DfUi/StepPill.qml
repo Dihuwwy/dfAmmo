@@ -8,6 +8,7 @@ T.Button {
     // idle | running | current | success | failed | skipped
     property string stepState: "idle"
     property string tip: ""
+    property bool compact: false
     property int stepNumber: 0
     readonly property bool active: stepState === "running" || stepState === "current"
     readonly property bool done: stepState === "success"
@@ -17,9 +18,9 @@ T.Button {
         : !enabled || stepState === "skipped" ? Theme.textDisabled : Theme.textSecondary
 
     implicitHeight: 30
-    implicitWidth: implicitContentWidth + 16
-    leftPadding: 8
-    rightPadding: 8
+    implicitWidth: implicitContentWidth + leftPadding + rightPadding
+    leftPadding: compact ? 4 : 8
+    rightPadding: leftPadding
     hoverEnabled: true
     font.pixelSize: 13
 
