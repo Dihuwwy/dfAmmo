@@ -26,7 +26,7 @@ QtObject {
     readonly property color dangerSoftHover: "#FBD5D5"
     readonly property color warning: "#D97706"
     readonly property color warningSoft: "#FEF3C7"
-    readonly property color logSurface: "#1E293B"
+    readonly property color logSurface: "#F7F9FC"
 
     readonly property int radius: 12
     readonly property int cardRadius: 18

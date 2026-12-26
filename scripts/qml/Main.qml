@@ -37,35 +37,47 @@ ApplicationWindow {
         required property string title
         property var stepIds: []
         readonly property string stateName: ui.stages[number - 1]
-        readonly property color accent: ({ running: Theme.primary, success: Theme.success,
-                                           failed: Theme.danger })[stateName] || Theme.textMuted
+        readonly property bool last: number === (window.semiAuto ? 4 : 6)
         Layout.fillWidth: true
-        implicitHeight: steps.implicitHeight + 22
+        implicitHeight: steps.implicitHeight + 24
 
-        Rectangle { width: parent.width; height: 1; color: Theme.line }
-        Text {
-            y: 11
-            height: 30
-            verticalAlignment: Text.AlignVCenter
-            text: stage.stateName === "success" ? "✓" : stage.stateName === "failed" ? "!" : "0" + stage.number
-            color: stage.accent
-            font.weight: Font.DemiBold
+        Rectangle {
+            x: 13
+            y: stage.number === 1 ? 27 : 0
+            width: 2
+            height: (stage.last ? 27 : stage.height) - y
+            color: Theme.line
+        }
+        Rectangle {
+            y: 13
+            width: 28
+            height: 28
+            radius: 14
+            color: ({ running: Theme.primary, success: Theme.successSoft,
+                      failed: Theme.dangerSoft })[stage.stateName] || Theme.fill
+            Text {
+                anchors.centerIn: parent
+                text: stage.stateName === "success" ? "✓" : stage.stateName === "failed" ? "!" : stage.number
+                color: ({ running: "white", success: Theme.success,
+                          failed: Theme.danger })[stage.stateName] || Theme.textMuted
+                font.weight: Font.DemiBold
+            }
         }
         Text {
-            x: 29
-            y: 11
+            x: 39
+            y: 12
             height: 30
             verticalAlignment: Text.AlignVCenter
             text: stage.title
-            color: stage.stateName === "idle" ? Theme.text : stage.accent
+            color: stage.stateName === "running" ? Theme.primary : Theme.text
             font.weight: Font.DemiBold
         }
         Flow {
             id: steps
-            x: 140
-            y: 11
+            x: 132
+            y: 12
             width: parent.width - x
-            spacing: 4
+            spacing: 5
             Repeater {
                 model: stage.number === 1 ? ui.navPills.length : stage.stepIds
                 StepPill {
@@ -74,7 +86,7 @@ ApplicationWindow {
                     text: info.text
                     tip: info.tooltip
                     stepState: info.state
-                    compact: stage.number === 1
+                    stepNumber: stage.number === 2 ? 0 : index + 1
                     onClicked: stepKey ? backend.runStep(stepKey) : backend.jumpToStep(index)
                 }
             }
@@ -349,6 +361,7 @@ ApplicationWindow {
                             }
                         }
 
+                        Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.line }
                         Stage { number: 1; title: "游戏导航" }
                         Stage { number: 2; title: "隔离 Pak"; stepIds: ["rename_pak", "open_paks"] }
                         Stage {
@@ -434,9 +447,9 @@ ApplicationWindow {
                                 textFormat: TextEdit.RichText
                                 wrapMode: TextEdit.Wrap
                                 padding: 8
-                                color: "#E2E8F0"
-                                selectionColor: "#3B5B9A"
-                                selectedTextColor: "#FFFFFF"
+                                color: Theme.textSecondary
+                                selectionColor: Theme.primarySoftHover
+                                selectedTextColor: Theme.text
                                 font: ui.logFont
                                 ContextMenu.menu: TextMenu { target: logText }
                                 background: null

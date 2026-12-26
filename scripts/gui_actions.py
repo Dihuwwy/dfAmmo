@@ -73,16 +73,8 @@ class ActionsMixin:
             "suicide_exit": ("自杀退出", "全自动模式：进入对局后自杀并退出至大厅（待实现）"),
             "loop_stage_one": ("循环下轮", "全自动模式：按循环次数重置并进入下一轮第一阶段"),
         }
-        self._steps = {step_id: {"title": title, "text": title, "state": "idle", "tooltip": tooltip}
+        self._steps = {step_id: {"title": title, "state": "idle", "tooltip": tooltip}
                        for step_id, (title, tooltip) in steps.items()}
-        for step_ids in (
-            self._wegame_step_ids,
-            (*self._stage_four_common_ids, "warehouse"),
-            self._stage_five_step_ids,
-            self._stage_six_step_ids,
-        ):
-            for number, step_id in enumerate(step_ids, start=1):
-                self._steps[step_id]["text"] = f"{number}.{self._steps[step_id]['title']}"
         self._nav_states = ["idle"] * len(self._nav_step_labels)
         self._stages = ["idle"] * len(self._stage_step_ids)
         self._sync_full_auto_step_hints(publish=False)
@@ -107,9 +99,9 @@ class ActionsMixin:
         navigator_steps = self.workflow.game_navigator.steps
         short_map = "AZ3" if self.config.map_id == "az3" else "长弓"
         self._set_ui(
-            steps={step_id: {"text": info["text"], "state": info["state"], "tooltip": info["tooltip"]}
+            steps={step_id: {"text": info["title"], "state": info["state"], "tooltip": info["tooltip"]}
                    for step_id, info in self._steps.items()},
-            navPills=[{"text": f"{index + 1}.{label or short_map}", "state": state,
+            navPills=[{"text": label or short_map, "state": state,
                        "tooltip": f"跳转至第 {index + 1} 步执行：【{navigator_steps[index].name}】"}
                       for index, (label, state) in enumerate(zip(self._nav_step_labels, self._nav_states))],
             stages=list(self._stages),
@@ -189,13 +181,13 @@ class ActionsMixin:
     def write_log(self, message: str) -> None:
         """Append a timestamped message to the log buffer."""
         timestamp = time.strftime("%H:%M:%S")
-        color = "#E2E8F0"
+        color = "#334155"
         if any(word in message for word in ("失败", "错误", "异常")):
-            color = "#EF4444"
+            color = "#B42318"
         elif any(word in message for word in ("请先", "警告", "提示", "未检测", "未绑定", "超时")):
-            color = "#F59E0B"
+            color = "#945200"
         elif any(word in message for word in ("成功", "完成", "已恢复", "已连接")):
-            color = "#10B981"
+            color = "#166534"
         self._log_buffer.append((
             f"[{timestamp}] {message}",
             f'<span style="color:#64748B;">[{timestamp}]</span> '
@@ -1087,7 +1079,7 @@ class ActionsMixin:
         disabled = self.workflow.get_pak_status(
             self.config.game_install_dir, self.config.active_pak_names) == "disabled"
         info = self._steps["rename_pak"]
-        info["title"] = info["text"] = "恢复 Pak" if disabled else "屏蔽 Pak"
+        info["title"] = "恢复 Pak" if disabled else "屏蔽 Pak"
         info["tooltip"] = ("点击移除 .disabled 后缀，恢复为正常 .pak 文件" if disabled
                            else "点击重命名为 .disabled 以屏蔽加载，再点一次可恢复")
         if disabled or info["state"] not in ("running", "failed"):
