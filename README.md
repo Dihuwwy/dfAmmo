@@ -4,7 +4,7 @@
 
 半自动流程在进入仓库并确认提示后结束，后续穿戴装备、等待地图恢复、切换模式和重连由用户完成。
 
-> 当前支持半自动模式，全自动模式尚在开发。游戏或 WeGame 更新、分辨率或缩放设置变化后，可能需要重新采集模板。
+> 当前支持半自动模式，全自动模式尚在开发。游戏更新、分辨率或缩放设置变化后，可能需要重新采集游戏内模板。
 
 ## 目录
 
@@ -36,7 +36,7 @@
 | --- | --- |
 | 阶段一：游戏内自动导航 | 启动或接管游戏，进入烽火地带大厅，选择长弓溪谷并出发；识别到选人界面后终止游戏进程 |
 | 阶段二：隔离 Pak 补丁文件 | 将配置的地图 Pak 文件重命名为带有 `.disabled` 后缀的文件；长弓溪谷的 5 个过场视频存在时一并屏蔽，阶段四一并恢复 |
-| 阶段三：WeGame 修复重置与拉起 | 返回 WeGame，打开资源包管理器，操作长弓溪谷资源条目、确认并关闭管理器，再启动游戏 |
+| 阶段三：WeGame 修复重置与拉起 | 打开 WeGame 资源包管理器，操作所选地图的资源条目、确认并关闭管理器，再启动游戏 |
 | 阶段四：重返大厅与恢复地图 | 先处理提示并进入大厅，再恢复 Pak、发送地图下载请求，最后进入仓库并确认提示 |
 
 **半自动模式只执行一次，不循环。** 发送地图下载请求不代表地图已恢复完毕；请等待游戏完成校验或下载后再进行后续手动操作。
@@ -91,6 +91,14 @@ uv run --frozen main.py
 6. 确认游戏装备与地图准入条件，然后点击“开始卡邮件”。游戏已运行时，也可以使用“接管导航”。
 7. 查看底部运行日志。半自动完成后，手动处理装备、地图恢复等待和重连。
 
+### WeGame 窗口操作
+
+启动和资源包管理使用 Windows UI Automation（UIA）读取 WeGame 中文界面的控件名称和层级。操作时鼠标指针无需移动，窗口可以被遮挡。最小化的窗口会自动还原，调用控件时 WeGame 可能切换到前台。战报无需主动关闭。
+
+如果已经有删除确认弹窗，请先手动取消，避免误操作其他资源。若日志提示无法读取控件，请确认当前页面、窗口状态及管理员权限。WeGame 控件不可用时流程会停止。
+
+游戏内导航仍使用图像识别和键鼠操作，请保持游戏画面可见。
+
 ### 执行控制
 
 | 控制 | 行为 |
@@ -125,7 +133,6 @@ uv run --frozen main.py
 | `navigation_step_timeout_seconds` | `60`；导航步骤的超时时间；等待选人界面不限时，期间若出发按钮仍在画面上会重新点击 |
 | `pak_file_names` | 需要屏蔽或恢复的 Pak 文件名列表 |
 | `game_confirm_template` | `df_confirm.png`；部分游戏提示共用的绿色确认模板 |
-| `wegame_confirm_delete_template` | `wegame_resource_delete_confirm.png`；完整的 WeGame 删除确认弹窗 |
 
 手动修改配置前请退出程序。
 
@@ -160,12 +167,11 @@ AZ3 沿用长弓流程，使用以下两个 Pak 文件：
 | --- | --- | --- |
 | 第一阶段地图选项 | `df_changgong_map_option.png` | `df_az3_map_option.png` |
 | 已选地图的大厅卡片 | `df_changgong_map_selected.png` | `df_az3_map_selected.png` |
-| WeGame 中的完整地图卡片 | `wegame_changgong_map_card.png` | `wegame_az3_map_card.png` |
 | 第四阶段待恢复地图选项 | `df_changgong_download_option.png` | 复用 `df_az3_map_option.png` |
 | 下载面板上部 | `df_changgong_download_panel.png` | `df_az3_download_panel.png` |
 
 下载面板模板截到“行动时限”行下方、下载行上方，排除容量数字；下载图标根据面板位置定位，不需要单独采集按钮。
-确定、垃圾桶、关闭、出发、选人等通用模板继续复用；若 AZ3 对应界面不同，需要补充模板适配。
+确定、出发、选人等游戏内通用模板继续复用。
 
 模板位于 [assets/templates](assets/templates)。遇到界面更新或识别不准确时，可通过内置截图工具更新模板。
 
@@ -178,12 +184,8 @@ AZ3 沿用长弓流程，使用以下两个 Pak 文件：
 
 特别注意：
 
-- `wegame_resource_delete_confirm.png` 必须包含完整删除确认弹窗，不能只截确定按钮或文字。
-- `wegame_bin.png` 是悬停资源条目后显示的垃圾桶图标。
-- `wegame_battle_report.png` 只截战报底部的“WeGame 官方助手”标识；`wegame_battle_report_close.png` 只截右上角关闭图标，不包含战绩、模式或高校认证。战报未出现时直接继续。
-- `wegame_resource_manager_menu.png` 对应菜单项。程序通过窗口句柄检测和关闭资源包管理器，无需采集顶部模板。
 - `df_fill_teammates_checked.png` 是已勾选的“补齐队友”控件。保留附带图片的裁剪范围；程序只按文字笔画定位，以区分外观相同的“开启排位”方框，并根据方框自身的明暗判断勾选状态，不受大厅背景影响。检查默认开启。
-- `df_confirm.png` 用于部分游戏提示的绿色确认；配装确认、继续和 WeGame 橙色确定仍使用各自的模板。
+- `df_confirm.png` 用于部分游戏提示的绿色确认；配装确认和继续仍使用各自的模板。
 
 ## 项目结构
 
@@ -204,6 +206,8 @@ dfAmmo/
     ├── game_navigation.py   # 游戏导航状态机
     ├── game_result.py       # 提示处理、大厅与仓库收尾
     ├── game_process.py      # 游戏进程检测
+    ├── uia.py               # Windows UI Automation 控件读取
+    ├── wegame.py            # WeGame 控件定位与操作
     ├── element_locator.py   # OpenCV 模板匹配
     ├── window_binding.py    # 窗口绑定与句柄更新
     ├── clicker.py           # 鼠标输入

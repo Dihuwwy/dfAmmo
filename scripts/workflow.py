@@ -1,22 +1,19 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Callable
-from dataclasses import replace
 from pathlib import Path
 
-import numpy as np
 import psutil
 import win32api
 import win32con
 import win32event
 import win32gui
-from scripts.task_control import TaskControl, ControlInterrupted
+from scripts.task_control import TaskControl
 from scripts.step_progress import StepProgress
 
 from scripts.clicker import Clicker
 from scripts.config import TEMPLATE_DIR, DEFAULT_PAK_NAMES
-from scripts.element_locator import ElementLocator, ElementPosition, MatchResult
+from scripts.element_locator import ElementLocator
 from scripts.game_process import GameProcess, GameProcessFinder
 from scripts.game_navigation import GameNavigator, NavigationEvent
 from scripts.full_auto import (
@@ -30,11 +27,8 @@ from scripts.full_auto import (
 from scripts.game_result import confirm_notices_and_enter_lobby, request_map_redownload, enter_warehouse_and_confirm
 from scripts.keyboard import KeyboardController
 from scripts.screenshot import ScreenshotService
-from scripts.window_binding import BoundWindow, WindowBinder
-
-
-class BattleReportError(RuntimeError):
-    """The report is still visible after the local retry limit."""
+from scripts.window_binding import WindowBinder
+from scripts.wegame import WeGame
 
 
 class Workflow:
@@ -51,6 +45,7 @@ class Workflow:
         self.progress = StepProgress(self.control)
         self.report_progress = lambda message: None
         self.window_binder = WindowBinder()
+        self.wegame = WeGame(self)
         self.screenshot = ScreenshotService()
         self.locator = ElementLocator(self.control)
         self.clicker = Clicker(self.control)
@@ -69,117 +64,6 @@ class Workflow:
             control=self.control,
             progress=self.progress,
         )
-
-    def close_battle_report(self, bound_window: BoundWindow) -> tuple[np.ndarray, float, bool]:
-        """Return the unobstructed frame for button matching, including after a close."""
-        for attempt in range(3):
-            source = self.locator.grab_window_bgr()
-            height, width = source.shape[:2]
-            corner = BoundWindow(0, left=width // 2, top=height // 2, right=width, bottom=height)
-            report = self.locator.match_in_source(
-                source[corner.top:, corner.left:], TEMPLATE_DIR / "wegame_battle_report.png", corner, 0.90,
-                exhaustive=attempt > 0)
-            if not report.matched:
-                if attempt:
-                    self.report_progress("WeGame 战报已消失。")
-                return source, report.position.confidence, attempt > 0
-            if attempt == 2:
-                raise BattleReportError("两次尝试后 WeGame 战报仍可见，已停止操作。")
-
-            # The close icon stays in the same column even when the report height changes.
-            x, y = report.position.x, report.position.y
-            strip = BoundWindow(0, left=x + 415, right=min(width, x + 495), bottom=y)
-            close = self.locator.match_in_source(
-                source[:y, strip.left:strip.right], TEMPLATE_DIR / "wegame_battle_report_close.png", strip, 0.90)
-            if close.matched:
-                self.clicker.click(close.position, bound_window.handle)
-                self.report_progress(f"已点击关闭 WeGame 战报（第 {attempt + 1} 次尝试），等待确认。")
-                self.control.wait(0.4)
-            else:
-                self.report_progress(f"已识别战报，未找到关闭按钮（相似度={close.position.confidence:.3f}，阈值=0.90）。")
-                self.control.wait(0.25)
-
-    def _find_wegame_button(
-        self,
-        bound_window: BoundWindow,
-        template_names: tuple[str, ...],
-        threshold: float,
-        label: str,
-    ) -> tuple[ElementPosition, Path]:
-        existing_templates = [TEMPLATE_DIR / name for name in template_names if (TEMPLATE_DIR / name).exists()]
-        if not existing_templates:
-            names = ", ".join(template_names)
-            raise FileNotFoundError(f"没有找到{label}模板，请先采集模板：{names}")
-
-        # Try the usual button area first. On a miss, allow a late report to appear.
-        corner = replace(
-            bound_window,
-            left=bound_window.left + (bound_window.right - bound_window.left) // 3,
-            top=(bound_window.top + bound_window.bottom) // 2,
-        )
-        for attempt, area in enumerate((corner, bound_window)):
-            if attempt:
-                self.control.wait(0.25)
-            frame, report_score, _ = self.close_battle_report(bound_window)
-            height, width = frame.shape[:2]
-            if 0 <= area.left and 0 <= area.top and area.right <= width and area.bottom <= height:
-                source = frame[area.top:area.bottom, area.left:area.right]
-            else:
-                source = self.locator.grab_window_bgr(area)
-            best_result: tuple[MatchResult, Path] | None = None
-            for template_path in existing_templates:
-                result = self.locator.match_in_source(source, template_path, area, threshold)
-                if best_result is None or result.position.confidence > best_result[0].position.confidence:
-                    best_result = (result, template_path)
-                if result.matched:
-                    return result.position, template_path
-
-        result, template_path = best_result
-        raise RuntimeError(
-            f"重试后仍未在绑定窗口里匹配到{label}。战报标志相似度={report_score:.3f}（阈值=0.90）。"
-            f"最佳模板={template_path.name}，"
-            f"最高相似度={result.position.confidence:.3f}，"
-            f"阈值={threshold:.3f}，"
-            f"最佳坐标=({result.position.x}, {result.position.y})。"
-        )
-
-    def _bring_to_front(self, bound_window: BoundWindow, timeout: float = 5.0) -> BoundWindow:
-        """Activate until the window holds the foreground; a closing child window can take it back."""
-        deadline = time.monotonic() + timeout
-        window = self.window_binder.activate(bound_window)
-        self.control.wait(0.25)
-        while not self.clicker.foreground_belongs_to(window.handle):
-            if time.monotonic() >= deadline:
-                raise RuntimeError("未能确认 WeGame 窗口在前台，已取消输入。")
-            window = self.window_binder.activate(window)
-            self.control.wait(0.25)
-        return window
-
-    def locate_wegame_step(self, bound_window: BoundWindow, menu_template_name: str,
-                           threshold: float = 0.78) -> str:
-        """Tell which WeGame step the screen is at, for resuming after a stop."""
-        self.control.check()
-        if self.window_binder.find_resource_manager() is not None:
-            return "delete_map"
-        self._bring_to_front(bound_window)
-        menu_path = TEMPLATE_DIR / menu_template_name
-        if menu_path.exists() and self.locator.match_on_screen(menu_path, threshold).matched:
-            return "assets_manage"
-        return "click_more"
-
-    def click_start_button(
-        self,
-        bound_window: BoundWindow,
-        template_names: tuple[str, ...],
-        threshold: float = 0.78,
-    ) -> tuple[ElementPosition, Path]:
-        self.control.check()
-        current_window = self._bring_to_front(bound_window)
-        position, template_path = self._find_wegame_button(current_window, template_names, threshold, "启动按钮")
-        if self.window_binder.resolve(current_window) != current_window:
-            raise RuntimeError("定位启动按钮后 WeGame 窗口已变化，已取消点击。")
-        self.clicker.click(position, current_window.handle)
-        return position, template_path
 
     def find_game_process(self) -> GameProcess | None:
         return self.game_process_finder.find()
@@ -382,312 +266,7 @@ class Workflow:
         if unsafe:
             raise RuntimeError(f"已阻止{blocked_action}：目标 Pak 未全部屏蔽；" + "；".join(unsafe))
 
-
-    def wait_for_wegame_ready(
-        self,
-        bound_window: BoundWindow,
-        template_names: tuple[str, ...],
-        threshold: float = 0.78,
-        timeout: float = 60.0,
-        poll_interval: float = 1.0,
-    ) -> tuple[ElementPosition, Path]:
-        """Activate WeGame window and poll until the start button reappears.
-
-        If the originally-bound handle has become stale (e.g. WeGame rebuilt its
-        main window after the game process exited), this method re-enumerates all
-        visible windows owned by the same WeGame process and retries with the
-        refreshed handle instead of failing outright.
-        """
-        deadline = time.monotonic() + timeout
-        last_error = ""
-        current_bound = bound_window  # may be refreshed inside the loop
-
-        while time.monotonic() < deadline:
-            self.control.check()
-            try:
-                current_window = self.window_binder.activate(current_bound)
-                current_bound = current_window
-                self.control.wait(0.3)
-                return self._find_wegame_button(current_window, template_names, threshold, "启动按钮")
-            except (ControlInterrupted, FileNotFoundError, BattleReportError):
-                raise
-            except Exception as exc:
-                last_error = str(exc)
-                self.control.wait(min(poll_interval, max(0, deadline - time.monotonic())))
-
-        raise TimeoutError(f"等待 WeGame 启动按钮重新出现超时（{timeout:.0f}秒）：{last_error}")
-
-    def click_wegame_more(
-        self,
-        bound_window: BoundWindow,
-        template_name: str = "wegame_more.png",
-        threshold: float = 0.78,
-    ) -> ElementPosition:
-        """Click the '...' (more) button on the WeGame window."""
-        self.control.check()
-        current_window = self.window_binder.activate(bound_window)
-        self.control.wait(0.3)
-        position, _ = self._find_wegame_button(current_window, (template_name,), threshold, "更多按钮")
-        self.clicker.click(position, current_window.handle)
-        return position
-
-    def _open_resource_manager(self, position, window_handle, timeout):
-        self.clicker.click(position, window_handle)
-        deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline:
-            self.control.check()
-            if self.window_binder.find_resource_manager() is not None:
-                return position
-            self.control.wait(0.15)
-        raise TimeoutError("已点击管理菜单，但未检测到 WeGame 资源包管理器窗口。")
-
-    def click_assets_manage(
-        self,
-        bound_window: BoundWindow,
-        template_name: str = "wegame_resource_manager_menu.png",
-        threshold: float = 0.78,
-        timeout: float = 6.0,
-        more_template: str = "wegame_more.png",
-    ) -> ElementPosition | None:
-        """Click '游戏资源包管理' from the popup menu."""
-        if self.window_binder.find_resource_manager() is not None:
-            self.report_progress("资源包管理器已打开，跳过菜单点击。")
-            return None
-        template_path = TEMPLATE_DIR / template_name
-        if not template_path.exists():
-            raise FileNotFoundError(f"缺少游戏资源包管理模板：{template_name}")
-
-        deadline = time.monotonic() + timeout
-        best_confidence = 0.0
-        current_window = bound_window
-        reopened = False
-
-        while time.monotonic() < deadline:
-            self.control.check()
-            current_window = self.window_binder.activate(current_window)
-            result = self.locator.match_by_image(template_path, current_window, threshold)
-            best_confidence = max(best_confidence, result.position.confidence)
-            if result.matched:
-                return self._open_resource_manager(result.position, current_window.handle, timeout)
-
-            frame, _, dismissed = self.close_battle_report(current_window)
-            height, width = frame.shape[:2]
-            screen_result = self.locator.match_in_source(
-                frame, template_path, BoundWindow(0, right=width, bottom=height), threshold)
-            best_confidence = max(best_confidence, screen_result.position.confidence)
-            if screen_result.matched:
-                return self._open_resource_manager(screen_result.position, current_window.handle, timeout)
-
-            if dismissed and not reopened:
-                self.report_progress("战报消失后仍未找到资源包管理菜单，重新点击更多按钮。")
-                self.click_wegame_more(current_window, more_template, threshold)
-                reopened = True
-                deadline = time.monotonic() + timeout
-            self.control.wait(0.5)
-
-        raise RuntimeError(
-            f"未能匹配到“游戏资源包管理”菜单项（{template_name}），"
-            f"最高相似度={best_confidence:.3f}，阈值={threshold:.3f}"
-        )
-
-    def delete_changgong_map(
-        self,
-        template_name: str = "wegame_changgong_map_card.png",
-        threshold: float = 0.78,
-        timeout: float = 30.0,
-        scroll_step: int = 3,
-        scroll_interval: float = 0.8,
-        confirm_template_name: str = "wegame_resource_delete_confirm.png",
-        confirm_timeout: float = 10.0,
-        bin_template_name: str = "wegame_bin.png",
-        game_install_dir: str = "",
-        pak_names: tuple[str, ...] = DEFAULT_PAK_NAMES,
-    ) -> ElementPosition:
-        """Find the resource management window and click delete for changgong map.
-
-        Match the card, hover to reveal its controls, then match the trash icon
-        within that card before clicking. No fixed icon offsets are used.
-
-        If the delete button is not visible immediately the method scrolls the
-        window downward by *scroll_step* wheel-clicks every *scroll_interval*
-        seconds until the button appears or *timeout* is reached.
-        """
-        guard = lambda: self.require_paks_disabled(game_install_dir, pak_names)
-        guard()
-        self.report_progress("Pak 屏蔽检查通过：所有目标 .disabled 文件存在，原名文件不存在。")
-        template_path = TEMPLATE_DIR / template_name
-        if not template_path.exists():
-            raise FileNotFoundError(f"缺少目标地图资源包模板：{template_name}")
-        if not (TEMPLATE_DIR / confirm_template_name).exists():
-            raise FileNotFoundError(f"缺少确认删除资源包模板：{confirm_template_name}")
-        bin_path = TEMPLATE_DIR / bin_template_name
-        if not bin_path.exists():
-            raise FileNotFoundError(f"缺少垃圾桶图标模板：{bin_template_name}")
-        manager = self.window_binder.find_resource_manager()
-        if manager is None:
-            if "confirm" in self.progress.completed and "bin" in self.progress.completed:
-                return self.progress.completed["bin"]
-            raise RuntimeError("未找到 WeGame 资源包管理器，请先打开管理器。")
-        manager_handle = manager.handle
-
-        if "confirm" in self.progress.completed:
-            return self._finish_resource_delete(confirm_template_name, threshold, confirm_timeout, guard, manager_handle)
-
-        # A generic dialog cannot identify the map after an interruption.
-        self.progress.completed.pop("bin", None)
-        def guard_bin():
-            guard()
-            if self.locator.match_on_screen(TEMPLATE_DIR / confirm_template_name, threshold,
-                                            exhaustive=True).matched:
-                raise RuntimeError("已有删除弹窗，无法确认目标地图。请手动取消弹窗后重试。")
-
-        guard_bin()
-        deadline = time.monotonic() + timeout
-        best_confidence = 0.0
-        last_scroll_at = 0.0
-
-        while time.monotonic() < deadline:
-            self.control.check()
-            if self.window_binder.activate(manager).handle != manager_handle:
-                raise RuntimeError("资源包管理器窗口已变化，请重新打开管理器。")
-            self.control.wait(max(0, scroll_interval - (time.monotonic() - last_scroll_at)))
-            result = self.locator.match_resource_card(template_path, threshold)
-            best_confidence = max(best_confidence, result.position.confidence)
-            if result.matched:
-                pos = result.position
-                self.report_progress(
-                    f"卡片匹配：中心=({pos.x}, {pos.y}), 尺寸={pos.width}x{pos.height}, "
-                    f"confidence={pos.confidence:.3f}；悬停后识别 {bin_template_name}"
-                )
-                self.clicker.move(pos)
-                self.control.wait(0.4)
-                settled = self.locator.match_resource_card(template_path, threshold)
-                if not settled.matched or abs(settled.position.y - pos.y) > 3:
-                    continue
-                try:
-                    click_pos = self.progress.run("bin", lambda: self.click_card_bin(
-                        settled.position, bin_path, threshold, timeout=min(1.5, max(0, deadline - time.monotonic())),
-                        before_click=guard_bin, window_handle=manager_handle))
-                except TimeoutError:
-                    self.report_progress("卡片已匹配但垃圾桶尚未显示，继续向下滚动一格后重新定位。")
-                    self._scroll_active_window_down(1, manager_handle)
-                    last_scroll_at = time.monotonic()
-                    continue
-                self.report_progress(f"已发送删除点击：x={click_pos.x}, y={click_pos.y}；等待确认删除弹窗验证。")
-                return self._finish_resource_delete(confirm_template_name, threshold, confirm_timeout, guard, manager_handle)
-
-            # Scroll the resource-manager window downward every scroll_interval seconds
-            now = time.monotonic()
-            if now - last_scroll_at >= scroll_interval:
-                last_scroll_at = now
-                self._scroll_active_window_down(scroll_step, manager_handle)
-
-            self.control.wait(0.3)
-
-        raise RuntimeError(
-            f"未在资源包管理窗口中找到目标地图删除按钮（{template_name}），"
-            f"最高相似度={best_confidence:.3f}，阈值={threshold:.3f}"
-        )
-
-    def _finish_resource_delete(self, confirmation, threshold, timeout, guard, manager_handle):
-        self.progress.run("confirm", lambda: self.confirm_resource_delete(
-            confirmation, threshold, timeout, before_click=guard, window_handle=manager_handle))
-        self.progress.run("close", lambda: self.close_resource_manager(manager_handle))
-        return self.progress.completed["bin"]
-
-    def click_card_bin(
-        self, card: ElementPosition, template_path: Path,
-        threshold: float = 0.78, timeout: float = 3.0,
-        before_click: Callable[[], None] | None = None,
-        window_handle: int | None = None,
-    ) -> ElementPosition:
-        if card.width <= 0 or card.height <= 0:
-            raise ValueError("卡片识别区域无效，无法定位垃圾桶。")
-        left, top = card.x - card.width // 2, card.y - card.height // 2
-        region = BoundWindow(0, left=left, top=top,
-                             right=left + card.width, bottom=top + card.height)
-        deadline = time.monotonic() + timeout
-        best_confidence = 0.0
-        while time.monotonic() < deadline:
-            self.control.check()
-            result = self.locator.match_by_image(template_path, region, threshold, exhaustive=True)
-            best_confidence = max(best_confidence, result.position.confidence)
-            if result.matched:
-                position = result.position
-                self.report_progress(
-                    f"垃圾桶已匹配：x={position.x}, y={position.y}, "
-                    f"confidence={position.confidence:.3f}, template={template_path.name}"
-                )
-                self.control.check()
-                if before_click is not None:
-                    before_click()
-                self.clicker.click(replace(position, width=0, height=0), window_handle)
-                return position
-            self.control.wait(min(0.2, max(0, deadline - time.monotonic())))
-        raise TimeoutError(
-            f"悬停后未在目标地图卡片内匹配到垃圾桶（{template_path.name}）；"
-            f"最高相似度={best_confidence:.3f}，阈值={threshold:.3f}。未发送删除点击。"
-        )
-
-    def confirm_resource_delete(
-        self,
-        template_name: str = "wegame_resource_delete_confirm.png",
-        threshold: float = 0.78,
-        timeout: float = 10.0,
-        before_click: Callable[[], None] | None = None,
-        window_handle: int | None = None,
-    ) -> ElementPosition:
-        """Match the complete dialog before clicking its orange confirmation button."""
-        template_path = TEMPLATE_DIR / template_name
-        if not template_path.exists():
-            raise FileNotFoundError(f"缺少确认删除资源包模板：{template_name}")
-        self.report_progress(f"确认删除使用模板：{template_path.resolve()}")
-        button_offset = self.locator.delete_confirmation_offset(template_path)
-        deadline = time.monotonic() + timeout
-        best_confidence = 0.0
-        while time.monotonic() < deadline:
-            self.control.check()
-            # One full-screen match covers dialogs outside the manager's bounds.
-            result = self.locator.match_on_screen(template_path, threshold, exhaustive=True)
-            best_confidence = max(best_confidence, result.position.confidence)
-            if result.matched:
-                self.control.check()
-                position = result.position
-                left = position.x - position.width // 2
-                top = position.y - position.height // 2
-                click_position = ElementPosition(
-                    left + round(position.width * button_offset[0]),
-                    top + round(position.height * button_offset[1]),
-                    position.confidence,
-                )
-                self.report_progress(
-                    f"已匹配完整删除弹窗：区域=({left}, {top}, {position.width}, {position.height})；"
-                    f"确定按钮=({click_position.x}, {click_position.y})"
-                )
-                if before_click is not None:
-                    before_click()
-                return self._click_delete_confirmation(
-                    position, click_position=click_position, window_handle=window_handle,
-                )
-            self.control.wait(min(0.2, max(0, deadline - time.monotonic())))
-        raise TimeoutError(
-            f"等待确认删除资源包按钮超时（{timeout:g}秒，{template_name}）；"
-            f"最高相似度={best_confidence:.3f}，阈值={threshold:.3f}"
-        )
-
-    def _click_delete_confirmation(self, position, click_position=None, window_handle=None):
-        """Send one confirmation click without waiting for a visual state change."""
-        click_position = click_position or replace(position, width=0, height=0)
-        self.control.check()
-        self.report_progress(
-            f"点击确认删除：x={click_position.x}, y={click_position.y}, "
-            f"confidence={position.confidence:.3f}"
-        )
-        self.clicker.click(click_position, window_handle)
-        return position
-
-    def close_resource_manager(self, window_handle: int, timeout=10.0):
-        self.control.wait(0.5)
+    def close_resource_manager(self, window_handle: int, timeout=5.0):
         manager = self.window_binder.find_resource_manager()
         if manager is None or manager.handle != window_handle:
             raise RuntimeError("资源包管理器窗口已变化，已取消关闭请求。")
@@ -706,9 +285,4 @@ class Workflow:
                 return
             self.control.wait(0.1)
         raise TimeoutError("已发送关闭请求，资源包管理器仍未关闭，已停止后续启动。")
-
-    def _scroll_active_window_down(self, clicks: int = 3, hwnd: int | None = None) -> None:
-        """Scroll the resource manager downward through the shared SendInput path."""
-        self.control.check()
-        self.clicker.scroll(clicks, hwnd)
 

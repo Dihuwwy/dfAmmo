@@ -1101,7 +1101,7 @@ ApplicationWindow {
             Field {
                 id: captureName
                 Layout.fillWidth: true
-                placeholderText: "例如 wegame_start_button"
+                placeholderText: "例如 df_confirm"
                 onAccepted: captureDialog.confirm()
             }
             RowLayout {

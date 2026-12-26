@@ -145,33 +145,19 @@ class ActionsMixin:
 
     def _wegame_steps(self):
         """Shared actions and messages for single-step and continuous execution."""
-        wf, cfg, window = self.workflow, self.config, self.bound_window
-        threshold = cfg.template_match_threshold
+        client, cfg, window = self.workflow.wegame, self.config, self.bound_window
         return {
-            "wait_wegame": ("等待 WeGame 启动按钮出现...",
-                partial(wf.wait_for_wegame_ready, window, cfg.start_button_templates,
-                        threshold, timeout=cfg.wegame_ready_timeout_seconds),
-                "WeGame 启动按钮已出现。", "等待 WeGame 启动按钮", 0),
-            "click_more": ("点击 WeGame 更多按钮（...）...",
-                partial(wf.click_wegame_more, window, cfg.wegame_more_template, threshold),
-                "已点击更多按钮。", "点击更多按钮", 0),
-            "assets_manage": ("打开游戏资源包管理...",
-                partial(wf.click_assets_manage, window, cfg.wegame_assets_manage_template, threshold,
-                        more_template=cfg.wegame_more_template),
-                "已打开资源包管理。", "打开资源包管理", 0.5),
-            "delete_map": (f"查找并删除{cfg.map_name}（会自动向下滚动）...",
-                partial(wf.delete_changgong_map, cfg.map_template(cfg.wegame_delete_map_template),
-                        threshold, timeout=cfg.delete_map_timeout_seconds,
-                        confirm_template_name=cfg.wegame_confirm_delete_template,
-                        confirm_timeout=cfg.confirm_delete_timeout_seconds,
-                        game_install_dir=cfg.game_install_dir,
-                        pak_names=cfg.active_pak_names,
-                        bin_template_name=cfg.wegame_bin_template),
-                "已发送 WeGame 确认操作，资源包管理器已关闭。", f"删除{cfg.map_name}", 1.0),
-            "restart_game": ("重新启动游戏...",
-                partial(wf.click_start_button, window, cfg.start_button_templates, threshold),
-                lambda ret: f"已点击启动按钮 {ret[1].name} (x={ret[0].x}, y={ret[0].y})。",
-                "重新启动游戏", 1.2),
+            "wait_wegame": ("等待 WeGame 就绪...",
+                partial(client.wait_ready, window, cfg.wegame_ready_timeout_seconds),
+                "WeGame 启动控件已就绪。", "等待 WeGame 启动按钮", 0),
+            "click_more": ("打开 WeGame 更多菜单...", partial(client.more, window),
+                "更多菜单已打开。", "打开更多菜单", 0),
+            "assets_manage": ("打开游戏资源包管理...", partial(client.open_manager, window),
+                "已打开资源包管理。", "打开资源包管理", 0),
+            "delete_map": (f"查找{cfg.map_name}资源控件...", partial(client.delete_map, cfg),
+                "删除确认弹窗已消失，资源包管理器已关闭。", f"删除{cfg.map_name}", 0),
+            "restart_game": ("重新启动游戏...", partial(client.launch, window),
+                "已通过 UIA 调用 WeGame 启动按钮。", "重新启动游戏", 0),
         }
 
     def run_step(self, step_id: str) -> None:
@@ -562,31 +548,19 @@ class ActionsMixin:
             self.write_log("[提示] 请先按住上方「拖拽至 WeGame 窗口绑定」按钮完成绑定，以自动拉起游戏。")
             return
 
-        self.write_log("准备识别并点击启动元素...")
-        self._hide_window()
-
+        self.write_log("正在通过 UIA 调用 WeGame 启动按钮...")
         try:
-            position, template_path = (yield lambda: self.workflow.progress.run("launch", lambda: self.workflow.click_start_button(
-                self.bound_window,
-                self.config.start_button_templates,
-                self.config.template_match_threshold,
-            )))
+            yield partial(self.workflow.progress.run, "launch",
+                          partial(self.workflow.wegame.launch, self.bound_window))
         except ControlInterrupted:
             raise
         except Exception as exc:
-            self._show_window()
-            self.write_log(f"启动按钮匹配/点击失败：{exc}")
+            self.write_log(f"启动失败：{exc}")
             self._set_status("启动失败，请查看日志", "failed")
             return
 
-        self._show_window()
         self._set_running_controls(True)
         self.game_process_deadline = time.monotonic() + self.config.game_process_timeout_seconds
-        self.write_log(
-            "已点击启动元素："
-            f"x={position.x}, y={position.y}, "
-            f"confidence={position.confidence:.3f}, template={template_path.name}"
-        )
         self.write_log("正在等待三角洲行动游戏进程...")
         self._set_status("等待游戏启动...", "running")
         self.game_process_timer.start()
@@ -695,15 +669,6 @@ class ActionsMixin:
         if not process_exited:
             self.set_step_state("nav_game", "failed", message)
             return
-        if self._ensure_wegame_bound():
-            try:
-                self.bound_window = yield lambda: self.workflow.window_binder.activate(self.bound_window)
-            except ControlInterrupted:
-                raise
-            except Exception as exc:
-                self.write_log(f"返回 WeGame 窗口失败：{exc}")
-            else:
-                self.write_log("已返回 WeGame 窗口。")
         if self._continue_after_navigation:
             yield from self._run_stage_two()
         else:
@@ -770,8 +735,7 @@ class ActionsMixin:
             # The delete click was sent; the deletion logic verifies the rest itself.
             return step
         try:
-            located = yield partial(self.workflow.locate_wegame_step, self.bound_window,
-                                    self.config.wegame_assets_manage_template, self.config.template_match_threshold)
+            located = yield partial(self.workflow.wegame.locate, self.bound_window)
         except ControlInterrupted:
             raise
         except Exception as exc:

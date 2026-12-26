@@ -32,10 +32,6 @@ CHANGGONG_EXTRA_FILES = tuple(
     )
 )
 TEMPLATE_RENAMES = {
-    "wegame_assets_manage.png": "wegame_resource_manager_menu.png",
-    "wegame_confirmdelete.png": "wegame_resource_delete_confirm.png",
-    "wegame_delete_map.png": "wegame_changgong_map_card.png",
-    "wegame_az3_map.png": "wegame_az3_map_card.png",
     "df_changgong_choose.png": "df_changgong_map_option.png",
     "df_az3_choose.png": "df_az3_map_option.png",
     "df_map_choose_selected.png": "df_changgong_map_selected.png",
@@ -56,11 +52,6 @@ class AppConfig:
     check_updates_on_startup: bool = True
     auto_update: bool = False
     update_channel: str = "stable"
-    start_button_templates: tuple[str, ...] = (
-        "wegame_start_button.png",
-        "wegame_start_deltaforce.png",
-        "start_button.png",
-    )
     template_match_threshold: float = 0.78
     game_process_names: tuple[str, ...] = (
         "DeltaForceClient-Win64-Shipping.exe",
@@ -79,11 +70,6 @@ class AppConfig:
     full_auto_safebox_size: str = "default"
     map_id: str = "changgong"
     check_fill_teammates: bool = True
-    wegame_more_template: str = "wegame_more.png"
-    wegame_assets_manage_template: str = "wegame_resource_manager_menu.png"
-    wegame_delete_map_template: str = "wegame_changgong_map_card.png"
-    wegame_bin_template: str = "wegame_bin.png"
-    wegame_confirm_delete_template: str = "wegame_resource_delete_confirm.png"
     confirm_delete_timeout_seconds: int = 10
     wegame_ready_timeout_seconds: int = 60
     delete_map_timeout_seconds: int = 30
@@ -118,7 +104,6 @@ class AppConfig:
         return {
             "df_changgong_map_option.png": "df_az3_map_option.png",
             "df_changgong_map_selected.png": "df_az3_map_selected.png",
-            self.wegame_delete_map_template: "wegame_az3_map_card.png",
             self.redownload_map_choice_template: "df_az3_map_option.png",
             self.redownload_map_panel_template: "df_az3_download_panel.png",
         }.get(name, name)

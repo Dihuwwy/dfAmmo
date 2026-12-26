@@ -20,11 +20,9 @@ ULONG_PTR = ctypes.c_ulonglong if ctypes.sizeof(ctypes.c_void_p) == 8 else ctype
 MOUSEEVENTF_MOVE = 0x0001
 MOUSEEVENTF_LEFTDOWN = 0x0002
 MOUSEEVENTF_LEFTUP = 0x0004
-MOUSEEVENTF_WHEEL = 0x0800
 MOUSEEVENTF_ABSOLUTE = 0x8000
 MOUSEEVENTF_VIRTUALDESK = 0x4000
 KEYEVENTF_KEYUP = 0x0002
-WHEEL_DELTA = 120
 
 
 class MouseInput(ctypes.Structure):
@@ -197,25 +195,6 @@ class Clicker:
                 self._send_inputs((self._keyboard_input(virtual_key, KEYEVENTF_KEYUP),), 0, 0)
             if index + 1 < repeat:
                 self.control.wait(interval)
-
-    def scroll(self, clicks: int, hwnd: int | None = None) -> None:
-        """Scroll downward over the given window, or the foreground window.
-
-        The cursor is centred first: frameworks such as WeGame's CEF only
-        deliver the wheel event to the control under the pointer.
-        """
-        self.control.check()
-        with physical_coordinates():
-            target = hwnd or win32gui.GetForegroundWindow()
-            if not target:
-                raise RuntimeError("滚动失败：没有可用的目标窗口。")
-            left, top, right, bottom = win32gui.GetWindowRect(target)
-            self._move_to_point((left + right) // 2, (top + bottom) // 2)
-            self._send_inputs(
-                (self._mouse_input(0, 0, MOUSEEVENTF_WHEEL, -WHEEL_DELTA * clicks),),
-                (left + right) // 2,
-                (top + bottom) // 2,
-            )
 
     def _humanized_point(self, position: ElementPosition) -> tuple[int, int]:
         max_offset_x = max(0, min(8, position.width // 4))

@@ -63,7 +63,8 @@ def main() -> int:
                     "--distpath", str(dist), "--workpath", str(ROOT / "build"),
                     str(ROOT / "release_tools" / "dfammo.spec")], cwd=ROOT, env=build_env, check=True)
     output = dist / "dfAmmo"
-    shutil.copytree(ROOT / "assets" / "templates", output / "assets" / "templates", dirs_exist_ok=True)
+    shutil.copytree(ROOT / "assets" / "templates", output / "assets" / "templates",
+                    dirs_exist_ok=True, ignore=shutil.ignore_patterns("wegame_*.png"))
     shutil.copy2(ROOT / "assets" / "app-icon.ico", output / "assets" / "app-icon.ico")
     for name in ("README.md", "LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md"):
         shutil.copy2(ROOT / name, output / name)

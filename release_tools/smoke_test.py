@@ -28,7 +28,6 @@ def run(arguments: list[str]) -> int:
         from PySide6.QtCore import QMetaObject, QObject
         from PySide6.QtWidgets import QApplication
         from scripts.config import APP_ICON_PATH, AppConfig, PROJECT_ROOT, TEMPLATE_DIR
-        from scripts.element_locator import ElementLocator
         from scripts.gui import QML_DIR, MainController
         from scripts.version import current_version
 
@@ -40,7 +39,6 @@ def run(arguments: list[str]) -> int:
         assert (QML_DIR / "Main.qml").is_file(), "Missing QML interface"
         for template in templates:
             assert cv2.imdecode(np.fromfile(template, dtype=np.uint8), cv2.IMREAD_COLOR) is not None, template.name
-        ElementLocator().delete_confirmation_offset(TEMPLATE_DIR / "wegame_resource_delete_confirm.png")
         with tempfile.TemporaryDirectory(prefix="dfammo-smoke-") as tmp:
             config_path = Path(tmp) / "config.json"
             config = AppConfig.load_from_file(config_path)

@@ -1,0 +1,221 @@
+"""WeGame controls. UIA bounds are only compared within the same document."""
+from __future__ import annotations
+
+import time
+
+import win32con
+import win32gui
+
+from scripts.uia import documents
+
+MENU = "游戏资源包管理"
+PROMPT = "是否确定删除资源包"
+GROUP, BUTTON = 50026, 50005
+
+
+def _start(doc):
+    text = doc.find("启动")
+    box = text and text.parent
+    if box and box.kind == GROUP and 0 < box.height < doc.height / 4 and text.width <= box.width < doc.width / 2:
+        return box
+
+
+def _more(doc):
+    start = _start(doc)
+    if not start:
+        return None
+    bar = start.parent
+    for _ in range(3):
+        if not bar or bar is doc:
+            break
+        if start.width < bar.width < 3 * start.width and start.height <= bar.height < 3 * start.height:
+            candidates = [c for c in bar.children if c.kind == GROUP and not c.offscreen
+                          and c.rect.left >= start.rect.right and 0.6 * start.height < c.width < 1.8 * start.height
+                          and 0.65 * c.width < c.height < 1.5 * c.width and not any(n.name for n in c.walk())]
+            if len(candidates) == 1:
+                return candidates[0]
+        bar = bar.parent
+
+
+def _bin(text):
+    body = text.parent and text.parent.parent
+    if not body or body.kind != GROUP or len(body.children) != 3:
+        return None
+    candidates = [c for c in body.children if c.kind == GROUP and not c.name and not c.offscreen
+                  and 0.4 * body.height <= c.width <= 0.8 * body.height
+                  and 0.9 * c.width <= c.height <= 1.1 * c.width
+                  and abs(c.rect.right - body.rect.right) < c.width / 2]
+    return candidates[0] if len(candidates) == 1 else None
+
+
+def _confirm(doc):
+    title = doc.find(PROMPT)
+    box = title and title.parent
+    while box and box is not doc and box.height < doc.height * 0.75:
+        if box.height > 3 * title.height and box.width > title.width:
+            ok, cancel = box.find("确定", BUTTON), box.find("取消", BUTTON)
+            if (ok and cancel and ok.parent is cancel.parent and ok.rect.right <= cancel.rect.left
+                    and abs(ok.rect.top - cancel.rect.top) < ok.height / 2):
+                return ok
+        box = box.parent
+
+
+class WeGame:
+    def __init__(self, workflow):
+        self.workflow = workflow
+        self.control = workflow.control
+        self.binder = workflow.window_binder
+
+    def _read(self, window, operation, label, timeout=5, *, manager=False):
+        """Each attempt owns a fresh raw tree. None means the UI is still loading."""
+        deadline = time.monotonic() + timeout
+        errors = 0
+        while True:
+            self.control.check()
+            if manager:
+                current = self.binder.find_resource_manager()
+                if not current or (current.handle, current.process_id) != (window.handle, window.process_id):
+                    raise RuntimeError("资源包管理器窗口已变化，已停止操作。")
+            else:
+                current = self.binder.resolve(window)
+            if win32gui.IsIconic(current.handle):
+                win32gui.ShowWindow(current.handle, win32con.SW_RESTORE)
+                self.control.wait(0.3)
+            try:
+                with documents(current.handle, "资源包管理" if manager else "WeGame", self.control.check) as docs:
+                    if not manager:
+                        docs = [d for d in docs if d.find("首页", BUTTON) and d.find("三角洲行动")]
+                    if len(docs) == 1:
+                        result = operation(docs[0])
+                        if result is not None:
+                            return result
+            except OSError as exc:
+                errors += 1
+                if errors >= 3 or time.monotonic() >= deadline:
+                    raise RuntimeError(f"{label}失败，请检查 WeGame 权限和窗口状态：{exc}") from exc
+                self.control.wait(0.5)
+                continue
+            if time.monotonic() >= deadline:
+                raise TimeoutError(f"{label}超时，请确认 WeGame 已打开三角洲行动详情页且权限一致。")
+            self.control.wait(0.3)
+
+    def _invoke(self, node):
+        self.control.check()
+        node.invoke()
+        return True
+
+    def _home(self, window, action, label, timeout):
+        switched = False
+        def visit(doc):
+            nonlocal switched
+            if not doc.find("烽火地带"):
+                if not switched:
+                    self._invoke(doc.find("首页", BUTTON))
+                    switched = True
+                return None
+            start = _start(doc)
+            if start:
+                return self._invoke(start) if action else True
+        return self._read(window, visit, label, timeout)
+
+    def wait_ready(self, window, timeout):
+        return self._home(window, False, "等待启动按钮", timeout)
+
+    def launch(self, window):
+        return self._home(window, True, "调用启动按钮", 10)
+
+    def locate(self, window):
+        if self.binder.find_resource_manager():
+            return "delete_map"
+        return self._read(window, lambda d: "assets_manage" if d.find(MENU) else "click_more", "定位菜单")
+
+    def more(self, window):
+        def open_menu(doc):
+            if doc.find(MENU):
+                return True
+            button = _more(doc)
+            if button:
+                return self._invoke(button)
+        self._read(window, open_menu, "定位更多按钮")
+        self._read(window, lambda d: True if d.find(MENU) else None, "等待资源包管理菜单", 3)
+
+    def open_manager(self, window):
+        if self.binder.find_resource_manager():
+            return
+        def select(doc):
+            text = doc.find(MENU)
+            item = text and text.parent
+            if (item and item.kind == GROUP and text.height <= item.height < 3 * text.height
+                    and text.width <= item.width < 3 * text.width):
+                return self._invoke(item)
+        self._read(window, select, "打开资源包管理菜单")
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline:
+            self.control.check()
+            if self.binder.find_resource_manager():
+                return
+            self.control.wait(0.2)
+        raise TimeoutError("未检测到 WeGame 资源包管理器窗口。")
+
+    def delete_map(self, cfg):
+        progress = self.workflow.progress
+        manager = self.binder.find_resource_manager()
+        if not manager:
+            if "confirm" in progress.completed:
+                return
+            raise RuntimeError("请先打开 WeGame 资源包管理器。")
+        title = "烽火地带-" + cfg.map_name
+
+        def guard():
+            self.workflow.require_paks_disabled(cfg.game_install_dir, cfg.active_pak_names)
+
+        def select(doc):
+            if doc.find(PROMPT):
+                raise RuntimeError("已有删除弹窗，无法确认目标地图。请手动取消弹窗后重试。")
+            targets = [n for n in doc.walk() if n.kind == 50020 and n.name == title]
+            if len(targets) != 1 or not doc.find("三角洲行动"):
+                return None
+            text = targets[0]
+            if text.offscreen or text.width <= 0 or text.height <= 0:
+                self._scroll(manager, text.rect.top < doc.rect.top)
+                return None
+            button = _bin(text)
+            if button:
+                guard()
+                self.workflow.report_progress(f"已定位「{title}」的删除控件，Pak 屏蔽检查通过。")
+                return self._invoke(button)
+
+        def confirm(doc):
+            button = _confirm(doc)
+            if button:
+                guard()
+                return self._invoke(button)
+
+        def dismiss():
+            for attempt in range(3):
+                self._read(manager, confirm, "定位目标资源包确认弹窗", cfg.confirm_delete_timeout_seconds, manager=True)
+                self.workflow.report_progress(f"已调用{cfg.map_name}删除确认，等待弹窗消失。")
+                try:
+                    self._read(manager, lambda d: True if not d.find(PROMPT) and d.find("三角洲行动") else None,
+                               "等待删除弹窗关闭", 10, manager=True)
+                    return True
+                except TimeoutError:
+                    if attempt == 2:
+                        raise TimeoutError("资源包删除确认弹窗仍未关闭，已停止后续操作。") from None
+
+        if "confirm" not in progress.completed:
+            guard()
+            # Never adopt an unverified generic dialog after a stop.
+            progress.completed.pop("bin", None)
+            progress.run("bin", lambda: self._read(manager, select, f"定位{title}删除控件",
+                                                   cfg.delete_map_timeout_seconds, manager=True))
+            progress.run("confirm", dismiss)
+        progress.run("close", lambda: self.workflow.close_resource_manager(manager.handle))
+
+    def _scroll(self, manager, up):
+        # Wheel coordinates come from Win32, never from the virtual UIA rectangles.
+        x = (manager.left + manager.right) // 2
+        y = (manager.top + manager.bottom) // 2
+        self.control.check()
+        win32gui.PostMessage(manager.handle, win32con.WM_MOUSEWHEEL,
+                             ((120 if up else -120) & 0xffff) << 16, (x & 0xffff) | ((y & 0xffff) << 16))
