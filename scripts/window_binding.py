@@ -92,6 +92,11 @@ class WindowBinder:
                    if w.title == "WeGame" and w.process_name.lower() == "browser.exe"]
         return matches[0] if len(matches) == 1 else None
 
+    def find_battle_report(self) -> BoundWindow | None:
+        title = "EOG_SUMMARIZE_WINDOW"
+        return next((w for w in self._window_candidates(title=title, class_name="TWINCONTROL")
+                     if w.title == title and w.process_name.lower() == "df_helper_main.exe"), None)
+
     def find_resource_manager(self) -> BoundWindow | None:
         matches = [w for w in self._window_candidates(title="资源包管理", class_name="TWINCONTROL")
                    if w.title in ("资源包管理", "游戏资源包管理", "资源包管理器", "游戏资源包管理器")

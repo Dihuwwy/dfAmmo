@@ -66,6 +66,24 @@ class WeGame:
         self.control = workflow.control
         self.binder = workflow.window_binder
 
+    def _dismiss_report(self):
+        report = self.binder.find_battle_report()
+        if not report:
+            return
+        self.control.check()
+        try:
+            win32gui.PostMessage(report.handle, win32con.WM_CLOSE, 0, 0)
+        except win32gui.error as exc:
+            self.workflow.report_progress(f"战报关闭请求失败，继续操作 WeGame：{exc}")
+            return
+        # The helper keeps hidden windows alive after dismissal.
+        for _ in range(10):
+            self.control.wait(0.1)
+            if not win32gui.IsWindowVisible(report.handle):
+                self.workflow.report_progress("已后台关闭战报。")
+                return
+        self.workflow.report_progress("战报仍可见，继续操作 WeGame。")
+
     def _read(self, window, operation, label, timeout=5, *, manager=False):
         """Each attempt owns a fresh raw tree. None means the UI is still loading."""
         deadline = time.monotonic() + timeout
@@ -105,6 +123,7 @@ class WeGame:
         return True
 
     def _home(self, window, action, label, timeout):
+        self._dismiss_report()
         switched = False
         def visit(doc):
             nonlocal switched
@@ -130,6 +149,7 @@ class WeGame:
         return self._read(window, lambda d: "assets_manage" if d.find(MENU) else "click_more", "定位菜单")
 
     def more(self, window):
+        self._dismiss_report()
         def open_menu(doc):
             if doc.find(MENU):
                 return True
@@ -142,6 +162,7 @@ class WeGame:
     def open_manager(self, window):
         if self.binder.find_resource_manager():
             return
+        self._dismiss_report()
         def select(doc):
             text = doc.find(MENU)
             item = text and text.parent
