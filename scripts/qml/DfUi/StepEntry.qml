@@ -7,10 +7,11 @@ T.Button {
     id: control
 
     required property string stepState
+    required property int ordinal
     property string tip: ""
     property string actionLabel: ""
     readonly property bool highlightedStep: stepState === "running" || stepState === "current"
-    implicitHeight: 32
+    implicitHeight: 28
     leftPadding: 8
     rightPadding: leftPadding
     hoverEnabled: true
@@ -24,7 +25,24 @@ T.Button {
 
     contentItem: RowLayout {
         spacing: 9
-        ProgressMark { size: 14; status: control.stepState }
+        Item {
+            implicitWidth: 18
+            implicitHeight: 16
+            Text {
+                id: numberLabel
+                anchors.centerIn: parent
+                visible: control.stepState === "idle" || control.stepState === "skipped" || control.stepState === "current"
+                text: control.ordinal.toString().padStart(2, "0")
+                color: control.highlightedStep ? Theme.text : Theme.textMuted
+                font.pixelSize: 11
+            }
+            ProgressMark {
+                anchors.centerIn: parent
+                visible: !numberLabel.visible
+                size: 14
+                status: control.stepState
+            }
+        }
         Text {
             Layout.fillWidth: true
             text: control.text

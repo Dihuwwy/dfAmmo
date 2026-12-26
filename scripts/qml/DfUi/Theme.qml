@@ -5,8 +5,8 @@ import QtQuick
 // borders, so edges stay even at fractional display scales.
 QtObject {
     property bool dark: false
-    readonly property color onPrimary: dark ? "#102E57" : "#FFFFFF"
-    readonly property color track: dark ? "#546071" : "#CBD5E1"
+    readonly property color onPrimary: card
+    readonly property color track: dark ? "#66666D" : "#C2C2C9"
     readonly property color stepFill: dark ? "#2C2C2F" : "#F7F7F8"
     readonly property color window: dark ? "#18181A" : "#F6F6F7"
     readonly property color line: dark ? "#363639" : "#EAEAEC"
@@ -14,15 +14,15 @@ QtObject {
     readonly property color fill: dark ? "#2C2C2F" : "#F0F0F2"
     readonly property color fillHover: dark ? "#323236" : "#ECECEE"
     readonly property color fillPressed: dark ? "#3B3B40" : "#E6E6EA"
-    readonly property color primary: dark ? "#A8C7FA" : "#0B57D0"
-    readonly property color primaryHover: dark ? "#C3D9FF" : "#1B66C9"
-    readonly property color primaryPressed: dark ? "#86AFF0" : "#0842A0"
-    readonly property color primarySoft: dark ? "#233550" : "#E8F0FE"
-    readonly property color primarySoftHover: dark ? "#314B71" : "#D3E3FD"
+    readonly property color primary: text
+    readonly property color primaryHover: textSecondary
+    readonly property color primaryPressed: textMuted
+    readonly property color primarySoft: fill
+    readonly property color primarySoftHover: fillPressed
     readonly property color text: dark ? "#F2F2F3" : "#202024"
     readonly property color textSecondary: dark ? "#D0D0D5" : "#45454B"
     readonly property color textMuted: dark ? "#ABABB4" : "#707078"
-    readonly property color textDisabled: dark ? "#828C9D" : "#A9ABB4"
+    readonly property color textDisabled: dark ? "#85858B" : "#A9A9AF"
     readonly property color success: dark ? "#83D6A6" : "#15803D"
     readonly property color successSoft: dark ? "#1B3B33" : "#DCFCE7"
     readonly property color danger: dark ? "#FFB4AB" : "#DC2626"

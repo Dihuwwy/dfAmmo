@@ -100,6 +100,7 @@ ApplicationWindow {
                     elide: Text.ElideRight
                 }
                 Text {
+                    visible: stage.done > 0 && stage.done < stage.total
                     text: stage.done + " / " + stage.total
                     color: Theme.textMuted
                     font.pixelSize: 12
@@ -114,18 +115,29 @@ ApplicationWindow {
             }
         }
 
+        Rectangle {
+            visible: stage.expanded
+            x: 18
+            y: header.height
+            width: 1
+            height: steps.implicitHeight
+            color: Theme.line
+        }
         Grid {
             id: steps
             visible: stage.expanded
             x: 32
             y: header.height
             width: stage.width - x - 10
-            columns: stage.entries.length > 4 ? 3 : 2
-            columnSpacing: 10
+            flow: Grid.TopToBottom
+            rows: Math.ceil(stage.entries.length / 2)
+            columns: 2
+            columnSpacing: 20
             Repeater {
                 model: stage.entries.length
                 StepEntry {
                     required property int index
+                    ordinal: index + 1
                     readonly property string stepKey: stage.number === 1 ? "" : stage.stepIds[index]
                     readonly property var info: stage.entries[index]
                     width: Math.floor((steps.width + steps.columnSpacing) / steps.columns) - steps.columnSpacing
@@ -261,53 +273,6 @@ ApplicationWindow {
         RailAction { text: "关于"; symbol: "\uE946"; onClicked: aboutDialog.open() }
     }
 
-    component OptionPicker: ComboBox {
-        id: option
-        required property string label
-        required property string symbol
-        property string tip: ""
-        Layout.fillWidth: true
-        implicitHeight: 38
-        leftPadding: 10
-        rightPadding: 30
-        hoverEnabled: true
-        textRole: "label"
-        valueRole: "value"
-        palette.window: Theme.card
-        palette.base: Theme.card
-        palette.text: Theme.text
-        palette.windowText: Theme.text
-        palette.buttonText: Theme.text
-        palette.highlight: Theme.primarySoft
-        palette.highlightedText: Theme.primary
-        palette.mid: Theme.line
-        background: Rectangle {
-            radius: Theme.radius
-            color: option.down || option.hovered || option.visualFocus ? Theme.fill : "transparent"
-        }
-        contentItem: RowLayout {
-            spacing: 8
-            Glyph { code: option.symbol; color: Theme.textMuted; font.pixelSize: 16 }
-            Text { text: option.label; color: Theme.textMuted }
-            Text {
-                Layout.fillWidth: true
-                horizontalAlignment: Text.AlignRight
-                text: option.displayText
-                color: option.enabled ? Theme.text : Theme.textMuted
-                font.weight: Font.DemiBold
-                elide: Text.ElideRight
-            }
-        }
-        indicator: Glyph {
-            x: option.width - width - 10
-            anchors.verticalCenter: parent.verticalCenter
-            code: "\uE70D"
-            font.pixelSize: 11
-            color: Theme.textMuted
-        }
-        Tip { visible: option.tip !== "" && option.hovered && !option.down; text: option.tip }
-    }
-
     component Divider: Rectangle {
         implicitWidth: 1
         implicitHeight: 20
@@ -384,15 +349,15 @@ ApplicationWindow {
             visible: !window.logsOnly
             enabled: !ui.controlsLocked
             Layout.fillWidth: true
-            spacing: 12
-            OptionPicker {
-                label: "运行模式"
-                symbol: "\uE9D9"
-                Layout.preferredWidth: 246
-                model: [{ label: "半自动", value: "semi_auto" }, { label: "全自动（开发中）", value: "full_auto" }]
-                currentIndex: window.semiAuto ? 0 : 1
+            spacing: 10
+            Text { text: "模式"; color: Theme.textMuted }
+            Segmented {
+                Layout.fillWidth: true
+                segmentWidth: 106
+                options: [{ label: "半自动", value: "semi_auto" }, { label: "全自动·开发中", value: "full_auto" }]
+                value: ui.operationMode
                 tip: "全自动目前只支持到恢复地图这一步。"
-                onActivated: backend.setOperationMode(currentValue)
+                onChosen: value => backend.setOperationMode(value)
             }
             AppButton {
                 visible: !window.semiAuto
@@ -402,24 +367,19 @@ ApplicationWindow {
                 onClicked: fullAutoSheet.open()
             }
             Divider {}
-            OptionPicker {
-                label: "目标地图"
-                symbol: "\uE707"
-                Layout.preferredWidth: 206
+            Text { text: "地图"; color: Theme.textMuted }
+            Segmented {
+                Layout.fillWidth: true
+                segmentWidth: 78
                 enabled: ui.mapEnabled
-                model: [{ label: "长弓溪谷", value: "changgong" }, { label: "AZ3", value: "az3" }]
-                currentIndex: ui.mapId === "az3" ? 1 : 0
+                options: [{ label: "长弓溪谷", value: "changgong" }, { label: "AZ3", value: "az3" }]
+                value: ui.mapId
                 tip: ui.mapEnabled ? "" : "切换地图前，请先停止任务并重置进度"
-                onActivated: backend.setMapId(currentValue)
+                onChosen: value => backend.setMapId(value)
             }
             Divider {}
             RowLayout {
-                Layout.preferredWidth: 172
-                Layout.fillWidth: true
-                Layout.leftMargin: 10
-                Layout.rightMargin: 10
-                spacing: 8
-                Glyph { code: "\uE716"; color: Theme.textMuted; font.pixelSize: 16 }
+                Layout.preferredWidth: 144
                 T.Switch {
                     id: fillToggle
                     Layout.fillWidth: true
@@ -586,9 +546,8 @@ ApplicationWindow {
                         id: stepper
                         width: stepperScroll.availableWidth
                         spacing: 0
-                        // Leave room for the three rows of navigation steps.
-                        readonly property int rowHeight: Math.max(44, Math.min(66, Math.floor(
-                            (stepperScroll.availableHeight - 3 * 32 - 10) / (window.semiAuto ? 4 : 6))))
+                        readonly property int rowHeight: Math.max(40, Math.min(58, Math.floor(
+                            (stepperScroll.availableHeight - 5 * 28 - 10) / (window.semiAuto ? 4 : 6))))
 
                         Stage { number: 1; title: "进图准备" }
                         Stage { number: 2; title: "屏蔽地图"; stepIds: ["rename_pak"] }
