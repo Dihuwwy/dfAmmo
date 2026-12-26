@@ -19,7 +19,7 @@ T.CheckBox {
         radius: 4
         color: !control.enabled ? "#E9ECF2"
              : control.checked ? (control.hovered ? Theme.primaryHover : Theme.primary)
-             : control.hovered ? "#D0D7E5" : "#DDE3E5"
+             : control.hovered ? "#D0D7E5" : "#DFDFE9"
         Behavior on color { ColorAnimation { duration: Theme.fast } }
 
         Glyph {

@@ -13,7 +13,7 @@ TextField {
     verticalAlignment: TextInput.AlignVCenter
     color: enabled ? Theme.text : Theme.textDisabled
     placeholderTextColor: "#8A93A6"
-    selectionColor: "#B6DED7"
+    selectionColor: Theme.primarySoftHover
     selectedTextColor: Theme.text
     selectByMouse: true
     ContextMenu.menu: TextMenu {

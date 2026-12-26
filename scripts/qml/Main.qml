@@ -114,14 +114,13 @@ ApplicationWindow {
         RowLayout {
             Layout.fillWidth: true
             spacing: 8
-            Image { source: ui.iconUrl; sourceSize: Qt.size(48, 48); Layout.preferredWidth: 24; Layout.preferredHeight: 24 }
             Text { text: "dfAmmo"; font.pixelSize: 18; font.weight: Font.Bold; color: Theme.text }
             Rectangle { Layout.leftMargin: 8; Layout.rightMargin: 8; implicitWidth: 1; implicitHeight: 16; color: Theme.line }
             Rectangle {
                 implicitWidth: 7
                 implicitHeight: 7
                 radius: 4
-                color: ui.connected ? Theme.success : Theme.warning
+                color: ui.connected ? Theme.primary : Theme.warning
             }
             Text {
                 text: bindArea.pressed ? "松开完成绑定" : ui.connected ? "WeGame 已连接" : "WeGame 未连接"
@@ -436,7 +435,7 @@ ApplicationWindow {
                                 wrapMode: TextEdit.Wrap
                                 padding: 8
                                 color: "#E2E8F0"
-                                selectionColor: "#275F5B"
+                                selectionColor: Theme.primaryPressed
                                 selectedTextColor: "#FFFFFF"
                                 font: ui.logFont
                                 ContextMenu.menu: TextMenu { target: logText }
@@ -575,7 +574,7 @@ ApplicationWindow {
             }
 
             Text {
-                text: '<a href="' + ui.repoUrl + '" style="color:#08756A;text-decoration:none;">GitHub 项目主页</a>'
+                text: '<a href="' + ui.repoUrl + '" style="color:' + Theme.primary + ';text-decoration:none;">GitHub 项目主页</a>'
                 textFormat: Text.RichText
                 onLinkActivated: (link) => Qt.openUrlExternally(link)
 
