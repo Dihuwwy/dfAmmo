@@ -20,7 +20,9 @@ T.Button {
     background: Rectangle {
         radius: 7
         color: control.down ? Theme.fillPressed
-             : control.hovered || control.visualFocus ? Theme.fill : "transparent"
+             : control.hovered || control.visualFocus ? Theme.fill
+             : control.highlightedStep ? Theme.stepFill : "transparent"
+        Behavior on color { ColorAnimation { duration: Theme.fast } }
     }
 
     contentItem: RowLayout {

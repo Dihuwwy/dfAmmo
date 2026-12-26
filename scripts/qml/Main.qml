@@ -10,9 +10,8 @@ ApplicationWindow {
     id: window
 
     readonly property bool semiAuto: ui.operationMode === "semi_auto"
-    property int expandedStage: 0
-    property int lastRunningStage: 0
-    onSemiAutoChanged: if (semiAuto && expandedStage > 4) expandedStage = 0
+    property Item expandedStage: null
+    onSemiAutoChanged: if (semiAuto && expandedStage && expandedStage.number > 4) expandedStage = null
 
     title: ui.windowTitle
     width: 1000
@@ -40,35 +39,62 @@ ApplicationWindow {
         required property int number
         required property string title
         property var stepIds: []
-        readonly property bool expanded: window.expandedStage === number
+        readonly property bool expanded: window.expandedStage === stage
         readonly property var entries: number === 1 ? ui.navSteps : stepIds.map(key => ui.steps[key])
         readonly property int total: entries.filter(item => item.state !== "skipped").length
         readonly property int done: entries.filter(item => item.state === "success").length
-        readonly property var current: entries.find(item => item.state === "running")
-        readonly property var failure: entries.find(item => item.state === "failed")
+        readonly property int activeIndex: entries.findIndex(item => item.state === "running")
+        readonly property var current: entries[activeIndex]
+        readonly property int failureIndex: entries.findIndex(item => item.state === "failed")
+        readonly property var failure: entries[failureIndex]
         readonly property string status: {
             const result = number === 1 ? ui.steps.nav_game.state
                          : current ? "running" : failure ? "failed"
                          : total && done === total ? "success" : "idle"
             return result === "running" && (ui.paused || !ui.stopEnabled) ? "current" : result
         }
-        onStatusChanged: {
-            if ((status === "running" && window.lastRunningStage !== number) || status === "failed") {
-                window.lastRunningStage = number
-                window.expandedStage = number
+        function followStep() {
+            if (!expanded || unfolding.running || !stepperScroll.visible) return
+            const view = stepperScroll.contentItem
+            if (view.moving) return
+            const index = activeIndex >= 0 ? activeIndex : failureIndex
+            const row = index >= 0 ? stepItems.itemAt(index) : null
+            const top = row ? row.mapToItem(stepper, 0, 0).y : y
+            const bottom = top + (row ? row.height : Math.min(height, view.height))
+            scrollMotion.stop()
+            if (top >= view.contentY && bottom <= view.contentY + view.height) return
+            const margin = row ? row.height : 0
+            const target = top < view.contentY ? top - margin : bottom + margin - view.height
+            scrollMotion.to = Math.max(0, Math.min(target, view.contentHeight - view.height))
+            scrollMotion.start()
+        }
+        onActiveIndexChanged: {
+            if (activeIndex >= 0) {
+                window.expandedStage = stage
+                Qt.callLater(followStep)
             }
         }
-        onExpandedChanged: {
-            if (expanded) Qt.callLater(() => {
-                const view = stepperScroll.contentItem
-                if (stage.y < view.contentY || stage.height > view.height)
-                    view.contentY = stage.y
-                else if (stage.y + stage.height > view.contentY + view.height)
-                    view.contentY = stage.y + stage.height - view.height
-            })
+        onStatusChanged: {
+            if (status === "running" || status === "failed") {
+                window.expandedStage = stage
+                Qt.callLater(followStep)
+            }
+        }
+        property real openness: expanded ? 1 : 0
+        Behavior on openness {
+            NumberAnimation {
+                id: unfolding
+                duration: 190
+                easing.type: Easing.OutCubic
+                onRunningChanged: {
+                    if (running) scrollMotion.stop()
+                    else if (stage.expanded) Qt.callLater(stage.followStep)
+                }
+            }
         }
         Layout.fillWidth: true
-        implicitHeight: header.height + (expanded ? steps.implicitHeight + 10 : 0)
+        clip: openness < 1
+        implicitHeight: header.height + Math.round(openness * (steps.implicitHeight + 10))
 
         T.Button {
             id: header
@@ -78,7 +104,7 @@ ApplicationWindow {
             rightPadding: 14
             hoverEnabled: true
             text: stage.title
-            onClicked: window.expandedStage = stage.expanded ? 0 : stage.number
+            onClicked: window.expandedStage = stage.expanded ? null : stage
             background: Rectangle {
                 radius: Theme.radius
                 color: header.down ? Theme.fillPressed
@@ -110,7 +136,7 @@ ApplicationWindow {
                     font.pixelSize: 12
                     color: Theme.textMuted
                     rotation: stage.expanded ? 90 : 0
-                    Behavior on rotation { NumberAnimation { duration: Theme.fast } }
+                    Behavior on rotation { NumberAnimation { duration: 190; easing.type: Easing.OutCubic } }
                 }
             }
         }
@@ -133,11 +159,14 @@ ApplicationWindow {
         }
         Column {
             id: steps
-            visible: stage.expanded
+            visible: stage.openness > 0
+            opacity: stage.openness
+            enabled: stage.expanded
             x: 32
             y: header.height
             width: stage.width - x - 10
             Repeater {
+                id: stepItems
                 model: stage.entries.length
                 StepEntry {
                     required property int index
@@ -530,8 +559,7 @@ ApplicationWindow {
                         enabled: !ui.controlsLocked && (!ui.stopEnabled || ui.paused)
                         tip: "清除当前进度，从头开始"
                         onClicked: {
-                            window.expandedStage = 0
-                            window.lastRunningStage = 0
+                            window.expandedStage = null
                             backend.resetStates()
                         }
                     }
@@ -546,6 +574,24 @@ ApplicationWindow {
                     contentWidth: availableWidth
                     contentHeight: stepper.implicitHeight
                     clip: true
+                    onAvailableHeightChanged: if (window.expandedStage) Qt.callLater(window.expandedStage.followStep)
+                    onVisibleChanged: if (visible && window.expandedStage) Qt.callLater(window.expandedStage.followStep)
+
+                    NumberAnimation {
+                        id: scrollMotion
+                        target: stepperScroll.contentItem
+                        property: "contentY"
+                        duration: 180
+                        easing.type: Easing.OutCubic
+                    }
+                    Connections {
+                        target: stepperScroll.contentItem
+                        function onMovementStarted() { scrollMotion.stop() }
+                        function onMovementEnded() {
+                            const stage = window.expandedStage
+                            if (stage && stage.status === "running") Qt.callLater(stage.followStep)
+                        }
+                    }
 
                     ColumnLayout {
                         id: stepper
