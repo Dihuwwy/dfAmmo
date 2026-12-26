@@ -1,7 +1,7 @@
 import QtQuick
 import DfUi
 
-// Desktop tabs with a sliding underline.
+// Single-choice selector with a sliding indicator.
 Rectangle {
     id: root
 
@@ -20,8 +20,8 @@ Rectangle {
 
     implicitHeight: Theme.controlHeight
     implicitWidth: options.length * segmentWidth + 6
-    radius: 4
-    color: "transparent"
+    radius: Theme.radius
+    color: Theme.fill
     opacity: enabled ? 1 : 0.55
     activeFocusOnTab: true
     border.width: activeFocus ? 1 : 0
@@ -39,10 +39,10 @@ Rectangle {
     Rectangle {
         visible: root.currentIndex >= 0
         x: 3 + root.currentIndex * root.segmentWidth
-        y: root.height - 3
+        y: 3
         width: root.segmentWidth
-        height: 2
-        radius: 1
+        height: root.height - 6
+        radius: Theme.radius - 3
         color: Theme.primary
         Behavior on x { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
     }
@@ -54,17 +54,15 @@ Rectangle {
         Repeater {
             model: root.options
 
-            Rectangle {
-                radius: 4
-                color: hover.hovered ? Theme.primarySoft : "transparent"
+            Item {
                 width: root.segmentWidth
                 height: root.height - 6
 
                 Text {
                     anchors.centerIn: parent
                     text: modelData.label
-                    font.weight: index === root.currentIndex ? Font.DemiBold : Font.Medium
-                    color: index === root.currentIndex || hover.hovered ? Theme.primary : Theme.textSecondary
+                    font.weight: Font.Medium
+                    color: index === root.currentIndex ? "#FFFFFF" : hover.hovered ? Theme.primary : "#475569"
                     Behavior on color { ColorAnimation { duration: Theme.fast } }
                 }
                 HoverHandler { id: hover }

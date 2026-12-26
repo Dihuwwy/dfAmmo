@@ -16,10 +16,10 @@ T.CheckBox {
         y: (control.height - height) / 2
         width: 18
         height: 18
-        radius: 4
+        radius: 6
         color: !control.enabled ? "#E9ECF2"
              : control.checked ? (control.hovered ? Theme.primaryHover : Theme.primary)
-             : control.hovered ? "#D0D7E5" : "#DFDFE9"
+             : control.hovered ? "#D0D7E5" : "#DDE2EC"
         Behavior on color { ColorAnimation { duration: Theme.fast } }
 
         Glyph {

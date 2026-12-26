@@ -13,7 +13,7 @@ Menu {
     background: Rectangle {
         implicitWidth: 132
         radius: Theme.radius
-        color: Theme.logSurface
+        color: "#3B4A63"
     }
 
     component Entry: MenuItem {
@@ -31,7 +31,7 @@ Menu {
         }
         background: Rectangle {
             radius: 8
-            color: entry.highlighted && entry.enabled ? Theme.primaryPressed : "transparent"
+            color: entry.highlighted && entry.enabled ? "#52637F" : "transparent"
         }
     }
 

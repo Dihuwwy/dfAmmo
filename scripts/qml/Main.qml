@@ -45,7 +45,7 @@ ApplicationWindow {
         Rectangle { width: parent.width; height: 1; color: Theme.line }
         Text {
             y: 11
-            height: 28
+            height: 30
             verticalAlignment: Text.AlignVCenter
             text: stage.stateName === "success" ? "✓" : stage.stateName === "failed" ? "!" : "0" + stage.number
             color: stage.accent
@@ -54,7 +54,7 @@ ApplicationWindow {
         Text {
             x: 29
             y: 11
-            height: 28
+            height: 30
             verticalAlignment: Text.AlignVCenter
             text: stage.title
             color: stage.stateName === "idle" ? Theme.text : stage.accent
@@ -89,7 +89,7 @@ ApplicationWindow {
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
 
         background: Rectangle {
-            radius: 10
+            radius: 20
             color: Theme.card
         }
         Overlay.modal: Rectangle {
@@ -120,7 +120,7 @@ ApplicationWindow {
                 implicitWidth: 7
                 implicitHeight: 7
                 radius: 4
-                color: ui.connected ? Theme.primary : Theme.warning
+                color: ui.connected ? Theme.success : Theme.warning
             }
             Text {
                 text: bindArea.pressed ? "松开完成绑定" : ui.connected ? "WeGame 已连接" : "WeGame 未连接"
@@ -151,14 +151,14 @@ ApplicationWindow {
             AppButton {
                 kind: ui.gameDir ? "ghost" : "soft"
                 glyph: ""
-                text: ui.gameDir ? "设置" : "设置游戏目录"
-                tip: ui.gameDir
+                text: "设置"
+                tip: ui.gameDir || "请先设置游戏安装目录"
                 onClicked: settingsDialog.open()
             }
             AppButton {
                 kind: "ghost"
                 glyph: ""
-                tip: "关于 / 更新"
+                tip: "关于 dfAmmo"
                 onClicked: aboutDialog.open()
             }
         }
@@ -435,7 +435,7 @@ ApplicationWindow {
                                 wrapMode: TextEdit.Wrap
                                 padding: 8
                                 color: "#E2E8F0"
-                                selectionColor: Theme.primaryPressed
+                                selectionColor: "#3B5B9A"
                                 selectedTextColor: "#FFFFFF"
                                 font: ui.logFont
                                 ContextMenu.menu: TextMenu { target: logText }
@@ -509,10 +509,11 @@ ApplicationWindow {
         contentItem: ColumnLayout {
             spacing: 14
             RowLayout {
-                SectionTitle { text: "游戏安装目录" }
+                SectionTitle { text: "设置"; font.pixelSize: 18 }
                 Item { Layout.fillWidth: true }
                 AppButton { kind: "ghost"; glyph: ""; tip: "关闭"; onClicked: settingsDialog.close() }
             }
+            SectionTitle { text: "游戏安装目录" }
             RowLayout {
                 enabled: !ui.controlsLocked
                 Field {
@@ -524,65 +525,13 @@ ApplicationWindow {
                 AppButton { text: "浏览…"; onClicked: backend.chooseGameDir() }
             }
             Text { text: "WeGame 会自动连接。需要手动绑定时，将顶部连接状态拖到 WeGame 窗口。"; color: Theme.textMuted }
-        }
-    }
 
-    // ── About and updates ────────────────────────────────────────────────
-    Sheet {
-        id: aboutDialog
-        objectName: "aboutDialog"
-        width: 440
-
-        contentItem: ColumnLayout {
-            spacing: 14
-
+            Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.line }
             RowLayout {
-                Layout.fillWidth: true
-                Layout.fillHeight: false
-                spacing: 12
-
-                Image {
-                    Layout.preferredWidth: 48
-                    Layout.preferredHeight: 48
-                    source: ui.iconUrl
-                    sourceSize: Qt.size(96, 96)
-                }
-                ColumnLayout {
-                    Layout.fillWidth: false
-                    spacing: 2
-
-                    Text {
-                        text: "dfAmmo"
-                        color: Theme.text
-                        font.pixelSize: 22
-                        font.weight: Font.DemiBold
-                    }
-                    Text {
-                        text: "版本 " + ui.appVersion + "  ·  " + ui.runtime
-                        color: Theme.textMuted
-                    }
-                }
+                SectionTitle { text: "软件更新" }
                 Item { Layout.fillWidth: true }
-                AppButton {
-                    Layout.alignment: Qt.AlignTop
-                    kind: "ghost"
-                    glyph: ""
-                    implicitWidth: 28
-                    implicitHeight: 28
-                    onClicked: aboutDialog.close()
-                }
+                Text { text: "当前版本  " + ui.appVersion; color: Theme.textMuted }
             }
-
-            Text {
-                text: '<a href="' + ui.repoUrl + '" style="color:' + Theme.primary + ';text-decoration:none;">GitHub 项目主页</a>'
-                textFormat: Text.RichText
-                onLinkActivated: (link) => Qt.openUrlExternally(link)
-
-                HoverHandler {
-                    cursorShape: parent.hoveredLink !== "" ? Qt.PointingHandCursor : Qt.ArrowCursor
-                }
-            }
-
             RowLayout {
                 Layout.fillWidth: true
                 Layout.fillHeight: false
@@ -643,6 +592,64 @@ ApplicationWindow {
                     text: "取消更新"
                     enabled: ui.canCancelUpdate
                     onClicked: backend.cancelUpdate()
+                }
+            }
+        }
+    }
+
+    // ── About ────────────────────────────────────────────────
+    Sheet {
+        id: aboutDialog
+        objectName: "aboutDialog"
+        width: 440
+
+        contentItem: ColumnLayout {
+            spacing: 14
+
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.fillHeight: false
+                spacing: 12
+
+                Image {
+                    Layout.preferredWidth: 48
+                    Layout.preferredHeight: 48
+                    source: ui.iconUrl
+                    sourceSize: Qt.size(96, 96)
+                }
+                ColumnLayout {
+                    Layout.fillWidth: false
+                    spacing: 2
+
+                    Text {
+                        text: "dfAmmo"
+                        color: Theme.text
+                        font.pixelSize: 22
+                        font.weight: Font.DemiBold
+                    }
+                    Text {
+                        text: "版本 " + ui.appVersion + "  ·  " + ui.runtime
+                        color: Theme.textMuted
+                    }
+                }
+                Item { Layout.fillWidth: true }
+                AppButton {
+                    Layout.alignment: Qt.AlignTop
+                    kind: "ghost"
+                    glyph: ""
+                    implicitWidth: 28
+                    implicitHeight: 28
+                    onClicked: aboutDialog.close()
+                }
+            }
+
+            Text {
+                text: '<a href="' + ui.repoUrl + '" style="color:' + Theme.primary + ';text-decoration:none;">GitHub 项目主页</a>'
+                textFormat: Text.RichText
+                onLinkActivated: (link) => Qt.openUrlExternally(link)
+
+                HoverHandler {
+                    cursorShape: parent.hoveredLink !== "" ? Qt.PointingHandCursor : Qt.ArrowCursor
                 }
             }
         }

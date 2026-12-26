@@ -191,14 +191,14 @@ class ActionsMixin:
         timestamp = time.strftime("%H:%M:%S")
         color = "#E2E8F0"
         if any(word in message for word in ("失败", "错误", "异常")):
-            color = "#FF8089"
+            color = "#EF4444"
         elif any(word in message for word in ("请先", "警告", "提示", "未检测", "未绑定", "超时")):
-            color = "#F7BD63"
+            color = "#F59E0B"
         elif any(word in message for word in ("成功", "完成", "已恢复", "已连接")):
-            color = "#A5B4FC"
+            color = "#10B981"
         self._log_buffer.append((
             f"[{timestamp}] {message}",
-            f'<span style="color:#9294AB;">[{timestamp}]</span> '
+            f'<span style="color:#64748B;">[{timestamp}]</span> '
             f'<span style="color:{color};">{escape(message).replace(chr(10), "<br>")}</span>'))
 
     def _flush_log_buffer(self) -> None:

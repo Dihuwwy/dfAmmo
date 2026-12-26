@@ -13,30 +13,30 @@ T.Button {
     readonly property var tones: ({
         "tonal": { bg: Theme.fill, hover: Theme.fillHover, down: Theme.fillPressed,
                    fg: Theme.textSecondary, fgHover: Theme.primary, off: "#F1F2F5", offFg: "#A9ABB4" },
-        "surface": { bg: "#FFFFFF", hover: Theme.primarySoft, down: Theme.fillPressed,
-                     fg: Theme.textSecondary, fgHover: Theme.primary, off: "#EBEDEF", offFg: "#868B98" },
-        "soft": { bg: Theme.primarySoft, hover: Theme.primarySoftHover, down: Theme.primarySoftHover,
+        "surface": { bg: "#FFFFFF", hover: "#E1E9F8", down: Theme.fillPressed,
+                     fg: Theme.textSecondary, fgHover: Theme.primary, off: "#E2E7F0", offFg: "#868B98" },
+        "soft": { bg: Theme.primarySoft, hover: Theme.primarySoftHover, down: "#BCD3FB",
                   fg: Theme.primary, fgHover: Theme.primary, off: "#F1F2F5", offFg: "#A9ABB4" },
         "primary": { bg: Theme.primary, hover: Theme.primaryHover, down: Theme.primaryPressed,
-                     fg: "#FFFFFF", fgHover: "#FFFFFF", off: Theme.fill, offFg: "#777B85" },
+                     fg: "#FFFFFF", fgHover: "#FFFFFF", off: "#DCE2F9", offFg: "#777B85" },
         "danger": { bg: Theme.dangerSoft, hover: Theme.dangerSoftHover, down: "#F8BFBF",
-                    fg: Theme.danger, fgHover: Theme.danger, off: "#EBEDEF", offFg: "#868B98" },
+                    fg: Theme.danger, fgHover: Theme.danger, off: "#E2E7F0", offFg: "#868B98" },
         "ghost": { bg: "#00EDF0F6", hover: Theme.fill, down: Theme.fillHover,
                    fg: Theme.textMuted, fgHover: Theme.primary, off: "#00EDF0F6", offFg: "#A9ABB4" }
     })
     readonly property var tone: tones[kind] || tones.tonal
     readonly property color foreground: !enabled ? tone.offFg : hovered ? tone.fgHover : tone.fg
 
-    implicitHeight: kind === "primary" ? 34 : Theme.controlHeight
+    implicitHeight: kind === "primary" ? 38 : Theme.controlHeight
     implicitWidth: Math.max(implicitHeight, implicitContentWidth + leftPadding + rightPadding)
-    leftPadding: text === "" ? 0 : kind === "primary" ? 20 : 11
+    leftPadding: text === "" ? 0 : kind === "primary" ? 22 : 14
     rightPadding: leftPadding
     hoverEnabled: true
     font.pixelSize: kind === "primary" ? 14 : 13
     font.weight: kind === "primary" || kind === "soft" ? Font.DemiBold : Font.Medium
 
     background: Rectangle {
-        radius: Theme.radius
+        radius: control.kind === "primary" ? height / 2 : Theme.radius
         color: !control.enabled ? control.tone.off : control.down ? control.tone.down
              : control.hovered ? control.tone.hover : control.tone.bg
         Behavior on color { ColorAnimation { duration: Theme.fast } }

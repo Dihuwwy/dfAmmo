@@ -141,7 +141,7 @@ class UpdateMixin:
         if self.update_worker.busy or self._update_plan is not None:
             return
         if self.available_release is None:
-            self.write_log("请先在“关于”中检查更新。")
+            self.write_log("请先在“设置”中检查更新。")
             return
         if self._automation_active():
             self.write_log("当前任务尚未结束，请停止任务后再更新。")
@@ -171,14 +171,14 @@ class UpdateMixin:
             if result is None:
                 self.write_log("没有可用的新版本。")
             else:
-                self.write_log(f"发现新版 v{result.version}，可在“关于”中点击“更新并重启”。")
+                self.write_log(f"发现新版 v{result.version}，可在“设置”中点击“更新并重启”。")
                 if self.config.auto_update:
                     self._auto_update_pending = True
                     self._auto_update_timer.start()
                     self._try_auto_update()
         elif kind == "prepare":
             self._update_plan = result
-            self.write_log("更新已就绪，5 秒后退出安装并重启；可在“关于”中取消更新。")
+            self.write_log("更新已就绪，5 秒后退出安装并重启；可在“设置”中取消更新。")
             self._apply_update_timer.start(5000)
         elif kind == "handoff":
             self._update_installing = True

@@ -207,7 +207,7 @@ def run(plan_path: str) -> int:
         if restart and not result.get("cancelled"):
             result["install_failed"] = True
             restart = pause_auto_updates(root, path.parent)
-            result["message"] += "；自动更新已暂停，请在“关于”中手动重试。" if restart else "；请手动启动程序并检查更新日志。"
+            result["message"] += "；自动更新已暂停，请在“设置”中手动重试。" if restart else "；请手动启动程序并检查更新日志。"
     result_path.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
     lock.close()
     if restart:
