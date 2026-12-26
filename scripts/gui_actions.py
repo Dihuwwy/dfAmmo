@@ -10,6 +10,7 @@ from pathlib import Path
 from PySide6.QtCore import QPoint, QRect, QTimer
 from PySide6.QtWidgets import QApplication, QFileDialog
 
+from scripts.full_auto import FULL_AUTO_READY
 from scripts.game_navigation import NavigationStatus
 from scripts.template_capture import TemplateCaptureOverlay
 from scripts.workflow import Workflow
@@ -835,11 +836,15 @@ class ActionsMixin:
             downloaded = yield from self._run_stage_four_redownload_tasks()
             if not downloaded:
                 return
-            if self.execution_mode == "step":
+            if self.execution_mode == "step" and (self.config.operation_mode == "semi_auto" or FULL_AUTO_READY):
                 next_step = "warehouse" if self.config.operation_mode == "semi_auto" else self._full_auto_step_ids[0]
                 self._offer_continue(next_step)
                 return
         if self.config.operation_mode != "semi_auto":
+            if not FULL_AUTO_READY:
+                self._set_status("全自动后续步骤开发中", "idle")
+                self.write_log("全自动阶段五、六尚未开放，已停止执行。")
+                return
             full_auto_start = start_step if start_step in self._full_auto_step_ids else self._full_auto_step_ids[0]
             yield from self._run_full_auto_tasks(
                 start_step=full_auto_start,

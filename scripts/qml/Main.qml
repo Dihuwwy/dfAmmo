@@ -340,7 +340,9 @@ ApplicationWindow {
 
                         FieldLabel { text: "运行模式" }
                         Segmented {
-                            options: [{ label: "半自动", value: "semi_auto" }, { label: "全自动", value: "full_auto" }]
+                            options: [{ label: "半自动", value: "semi_auto" }, { label: "全自动·开发中", value: "full_auto" }]
+                            segmentWidth: 104
+                            tip: "全自动模式目前只执行到第四阶段的地图恢复请求，后续步骤尚未开放。"
                             value: ui.operationMode
                             onChosen: (value) => backend.setOperationMode(value)
                         }
@@ -948,7 +950,7 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 Layout.fillHeight: false
 
-                SectionTitle { text: "全自动设置" }
+                SectionTitle { text: "全自动设置（开发中）" }
                 Item { Layout.fillWidth: true }
                 AppButton {
                     kind: "ghost"

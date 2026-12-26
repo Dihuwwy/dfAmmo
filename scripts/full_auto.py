@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+FULL_AUTO_READY = False
+
 
 def claim_mail_items(workflow, config) -> None:
     """Full-auto step 4: claim returned loadout items (e.g. chest rig/red envelope) from mail."""
