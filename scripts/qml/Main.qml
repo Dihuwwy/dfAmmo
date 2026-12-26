@@ -61,7 +61,7 @@ ApplicationWindow {
         onExpandedChanged: {
             if (expanded) Qt.callLater(() => {
                 const view = stepperScroll.contentItem
-                if (stage.y < view.contentY)
+                if (stage.y < view.contentY || stage.height > view.height)
                     view.contentY = stage.y
                 else if (stage.y + stage.height > view.contentY + view.height)
                     view.contentY = stage.y + stage.height - view.height
@@ -86,7 +86,7 @@ ApplicationWindow {
             }
             contentItem: RowLayout {
                 spacing: 12
-                ProgressMark { status: stage.status }
+                ProgressMark { id: marker; status: stage.status }
                 Text {
                     text: stage.title
                     font.pixelSize: 14
@@ -116,23 +116,27 @@ ApplicationWindow {
         }
 
         Rectangle {
-            visible: stage.expanded
-            x: 18
-            y: header.height
+            id: upperLine
+            visible: stage.number > 1
+            x: header.leftPadding + (marker.width - width) / 2
             width: 1
-            height: steps.implicitHeight
+            height: (header.height - marker.height) / 2
             color: Theme.line
         }
-        Grid {
+        Rectangle {
+            visible: stage.number < (window.semiAuto ? 4 : 6)
+            x: upperLine.x
+            y: upperLine.height + marker.height
+            width: 1
+            height: stage.height - y
+            color: Theme.line
+        }
+        Column {
             id: steps
             visible: stage.expanded
             x: 32
             y: header.height
             width: stage.width - x - 10
-            flow: Grid.TopToBottom
-            rows: Math.ceil(stage.entries.length / 2)
-            columns: 2
-            columnSpacing: 20
             Repeater {
                 model: stage.entries.length
                 StepEntry {
@@ -140,7 +144,7 @@ ApplicationWindow {
                     ordinal: index + 1
                     readonly property string stepKey: stage.number === 1 ? "" : stage.stepIds[index]
                     readonly property var info: stage.entries[index]
-                    width: Math.floor((steps.width + steps.columnSpacing) / steps.columns) - steps.columnSpacing
+                    width: steps.width
                     text: stepKey === "rename_pak" && info.state === "success" ? "屏蔽 Pak" : info.text
                     actionLabel: info.text !== text ? info.text : ""
                     tip: info.tooltip || ""
@@ -159,7 +163,8 @@ ApplicationWindow {
         }
         Rectangle {
             visible: stage.number > 1
-            width: parent.width
+            x: steps.x + 8
+            width: parent.width - x
             height: 1
             color: Theme.line
         }
@@ -547,7 +552,7 @@ ApplicationWindow {
                         width: stepperScroll.availableWidth
                         spacing: 0
                         readonly property int rowHeight: Math.max(40, Math.min(58, Math.floor(
-                            (stepperScroll.availableHeight - 5 * 28 - 10) / (window.semiAuto ? 4 : 6))))
+                            (stepperScroll.availableHeight - ui.navSteps.length * 28 - 10) / (window.semiAuto ? 4 : 6))))
 
                         Stage { number: 1; title: "进图准备" }
                         Stage { number: 2; title: "屏蔽地图"; stepIds: ["rename_pak"] }
