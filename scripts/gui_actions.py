@@ -102,7 +102,7 @@ class ActionsMixin:
             steps={step_id: {"text": info["title"], "state": info["state"], "tooltip": info["tooltip"]}
                    for step_id, info in self._steps.items()},
             navPills=[{"text": label or short_map, "state": state,
-                       "tooltip": f"第 {index + 1} 步 · {navigator_steps[index].name}"}
+                       "tooltip": navigator_steps[index].name}
                       for index, (label, state) in enumerate(zip(self._nav_step_labels, self._nav_states))],
             stages=list(self._stages),
         )

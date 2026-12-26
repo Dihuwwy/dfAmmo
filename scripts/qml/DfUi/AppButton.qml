@@ -17,8 +17,8 @@ T.Button {
                      fg: Theme.textSecondary, fgHover: Theme.primary, off: Theme.fill, offFg: Theme.textDisabled },
         "soft": { bg: Theme.primarySoft, hover: Theme.primarySoftHover, down: Theme.fillPressed,
                   fg: Theme.primary, fgHover: Theme.primary, off: Theme.fill, offFg: Theme.textDisabled },
-        "primary": { bg: Theme.primary, hover: Theme.primaryHover, down: Theme.primaryPressed,
-                     fg: Theme.onPrimary, fgHover: Theme.onPrimary, off: Theme.fill, offFg: Theme.textDisabled },
+        "primary": { bg: Theme.text, hover: Theme.textSecondary, down: Theme.textMuted,
+                     fg: Theme.card, fgHover: Theme.card, off: Theme.fill, offFg: Theme.textDisabled },
         "danger": { bg: Theme.dangerSoft, hover: Theme.dangerSoftHover, down: Theme.dangerSoftHover,
                     fg: Theme.danger, fgHover: Theme.danger, off: Theme.fill, offFg: Theme.textDisabled },
         "ghost": { bg: "#00EDF0F6", hover: Theme.fill, down: Theme.fillHover,
@@ -36,7 +36,7 @@ T.Button {
     font.weight: kind === "primary" || kind === "soft" ? Font.DemiBold : Font.Medium
 
     background: Rectangle {
-        radius: control.kind === "primary" ? height / 2 : Theme.radius
+        radius: Theme.radius
         color: !control.enabled ? control.tone.off : control.down ? control.tone.down
              : control.hovered ? control.tone.hover : control.tone.bg
         Behavior on color { ColorAnimation { duration: Theme.fast } }

@@ -12,7 +12,7 @@ ApplicationWindow {
     readonly property bool semiAuto: ui.operationMode === "semi_auto"
 
     title: ui.windowTitle
-    width: 960
+    width: 1000
     height: 640
     minimumWidth: 820
     minimumHeight: 560
@@ -90,7 +90,7 @@ ApplicationWindow {
                     tip: info.tooltip
                     stepState: info.state
                     stepNumber: stage.number === 2 ? 0 : index + 1
-                    compact: stage.number === 1 && steps.width < 640
+                    compact: stage.number === 1 && steps.width < 670
                     onClicked: stepKey ? backend.runStep(stepKey) : backend.jumpToStep(index)
                 }
             }
@@ -136,41 +136,44 @@ ApplicationWindow {
         mipmap: true
     }
 
+    readonly property bool narrow: width < 940
+    readonly property int gutter: narrow ? 18 : 28
+
     component RailAction: T.Button {
         id: railButton
         required property string symbol
         property bool selected: false
-        Layout.alignment: Qt.AlignHCenter
-        implicitWidth: 76
-        implicitHeight: 64
+        Layout.fillWidth: true
+        Layout.leftMargin: 10
+        Layout.rightMargin: 10
+        implicitHeight: 39
         hoverEnabled: true
-        background: Item {
-            Rectangle {
-                anchors.horizontalCenter: parent.horizontalCenter
-                y: 3
-                width: 56
-                height: 32
-                radius: 16
-                color: railButton.selected || railButton.down ? Theme.primarySoftHover
-                     : railButton.hovered || railButton.activeFocus ? Theme.fillHover : "transparent"
-                Behavior on color { ColorAnimation { duration: Theme.fast } }
-                Glyph {
-                    anchors.centerIn: parent
-                    code: railButton.symbol
-                    font.pixelSize: 19
-                    color: railButton.selected ? Theme.primary : Theme.textSecondary
-                }
+        background: Rectangle {
+            radius: 9
+            color: railButton.down || railButton.selected ? Theme.fillPressed
+                 : railButton.hovered || railButton.activeFocus ? Theme.fillHover : "transparent"
+            Behavior on color { ColorAnimation { duration: Theme.fast } }
+        }
+        contentItem: Row {
+            leftPadding: window.narrow ? (width - 20) / 2 : 12
+            spacing: 11
+            Glyph {
+                width: 20
+                anchors.verticalCenter: parent.verticalCenter
+                code: railButton.symbol
+                font.pixelSize: 17
+                color: railButton.selected ? Theme.text : Theme.textSecondary
+            }
+            Text {
+                visible: !window.narrow
+                anchors.verticalCenter: parent.verticalCenter
+                text: railButton.text
+                font.pixelSize: 14
+                font.weight: railButton.selected ? Font.DemiBold : Font.Normal
+                color: railButton.selected ? Theme.text : Theme.textSecondary
             }
         }
-        contentItem: Text {
-            text: railButton.text
-            horizontalAlignment: Text.AlignHCenter
-            verticalAlignment: Text.AlignBottom
-            bottomPadding: 7
-            font.pixelSize: 12
-            font.weight: railButton.selected ? Font.DemiBold : Font.Normal
-            color: railButton.selected ? Theme.primary : Theme.textSecondary
-        }
+        Tip { visible: window.narrow && railButton.hovered; text: railButton.text }
     }
 
     ColumnLayout {
@@ -178,15 +181,22 @@ ApplicationWindow {
         anchors.left: parent.left
         anchors.top: parent.top
         anchors.bottom: parent.bottom
-        anchors.topMargin: 15
-        anchors.bottomMargin: 12
-        width: 84
+        anchors.topMargin: 20
+        anchors.bottomMargin: 16
+        width: window.narrow ? 68 : Math.min(202, Math.round(window.width * 0.18))
         spacing: 4
-        AppMark {
-            Layout.alignment: Qt.AlignHCenter
-            Layout.preferredWidth: 36
-            Layout.preferredHeight: 36
-            Layout.bottomMargin: 14
+        RowLayout {
+            Layout.leftMargin: window.narrow ? 18 : 20
+            Layout.bottomMargin: 20
+            spacing: 10
+            AppMark { Layout.preferredWidth: 32; Layout.preferredHeight: 32 }
+            Text {
+                visible: !window.narrow
+                text: "dfAmmo"
+                font.pixelSize: 18
+                font.weight: Font.DemiBold
+                color: Theme.text
+            }
         }
         RailAction { text: "概览"; symbol: "\uE80F"; selected: !window.logsOnly; onClicked: window.logsOnly = false }
         RailAction { text: "日志"; symbol: "\uE9D5"; selected: window.logsOnly; onClicked: window.logsOnly = true }
@@ -195,40 +205,47 @@ ApplicationWindow {
         RailAction { text: "关于"; symbol: "\uE946"; onClicked: aboutDialog.open() }
     }
 
-    component OptionCard: Card {
+    component OptionGroup: Item {
         id: option
         required property string label
         required property string symbol
         default property alias controls: optionRow.data
         Layout.fillWidth: true
-        implicitHeight: 96
+        implicitHeight: 72
         ColumnLayout {
             anchors.fill: parent
-            anchors.margins: 14
             spacing: 10
             RowLayout {
                 spacing: 8
-                Glyph { code: option.symbol; color: Theme.primary; font.pixelSize: 16 }
+                Glyph { code: option.symbol; color: Theme.textMuted; font.pixelSize: 16 }
                 SectionTitle { text: option.label }
             }
             RowLayout { id: optionRow; Layout.fillWidth: true; Layout.preferredHeight: 34; spacing: 6 }
         }
     }
 
-    ColumnLayout {
+    Rectangle {
+        id: workspace
         anchors.left: rail.right
         anchors.right: parent.right
         anchors.top: parent.top
         anchors.bottom: parent.bottom
-        anchors.rightMargin: 16
-        anchors.topMargin: 15
+        color: Theme.card
+        Rectangle { width: 1; height: parent.height; color: Theme.line }
+    }
+
+    ColumnLayout {
+        anchors.fill: workspace
+        anchors.leftMargin: window.gutter
+        anchors.rightMargin: window.gutter
+        anchors.topMargin: 18
         anchors.bottomMargin: 16
-        spacing: 12
+        spacing: 18
 
         RowLayout {
             Layout.fillWidth: true
             spacing: 8
-            Text { text: window.logsOnly ? "运行日志" : "概览"; font.pixelSize: 21; font.weight: Font.DemiBold; color: Theme.text }
+            Text { text: window.logsOnly ? "运行日志" : "概览"; font.pixelSize: 23; font.weight: Font.DemiBold; color: Theme.text }
             Item { Layout.fillWidth: true }
             AppButton {
                 visible: !window.logsOnly
@@ -277,8 +294,8 @@ ApplicationWindow {
             visible: !window.logsOnly
             enabled: !ui.controlsLocked
             Layout.fillWidth: true
-            spacing: 12
-            OptionCard {
+            spacing: window.gutter
+            OptionGroup {
                 label: "运行模式"
                 symbol: "\uE9D9"
                 Layout.preferredWidth: 284
@@ -298,7 +315,7 @@ ApplicationWindow {
                     onClicked: fullAutoSheet.open()
                 }
             }
-            OptionCard {
+            OptionGroup {
                 label: "目标地图"
                 symbol: "\uE707"
                 Layout.preferredWidth: 218
@@ -312,7 +329,7 @@ ApplicationWindow {
                     onChosen: (value) => backend.setMapId(value)
                 }
             }
-            OptionCard {
+            OptionGroup {
                 label: "组队"
                 symbol: "\uE716"
                 Layout.preferredWidth: 174
@@ -358,8 +375,8 @@ ApplicationWindow {
 
         Card {
             Layout.fillWidth: true
-            implicitHeight: 66
-            color: Theme.primarySoft
+            implicitHeight: 68
+            color: Theme.stepFill
             RowLayout {
                 anchors.fill: parent
                 anchors.leftMargin: 18
@@ -421,7 +438,7 @@ ApplicationWindow {
                     id: stepperCard
                     width: stepperScroll.availableWidth
                     height: Math.max(implicitHeight, stepperScroll.availableHeight)
-                    implicitHeight: stepper.implicitHeight + 28
+                    implicitHeight: stepper.implicitHeight + 12
                     enabled: !ui.controlsLocked
 
                     ColumnLayout {
@@ -430,10 +447,8 @@ ApplicationWindow {
                         anchors.right: parent.right
                         anchors.top: parent.top
                         anchors.bottom: parent.bottom
-                        anchors.bottomMargin: 14
-                        anchors.leftMargin: 16
-                        anchors.rightMargin: 16
-                        anchors.topMargin: 14
+                        anchors.bottomMargin: 6
+                        anchors.topMargin: 6
                         spacing: 0
 
                         RowLayout {
@@ -442,7 +457,7 @@ ApplicationWindow {
                             Layout.bottomMargin: 8
                             spacing: 8
 
-                            SectionTitle { text: "任务步骤" }
+                            SectionTitle { text: "任务步骤"; font.pixelSize: 17 }
                             Rectangle {
                                 visible: !window.semiAuto
                                 implicitHeight: 24
@@ -520,10 +535,6 @@ ApplicationWindow {
 
                 ColumnLayout {
                     anchors.fill: parent
-                    anchors.leftMargin: 16
-                    anchors.rightMargin: 16
-                    anchors.topMargin: 12
-                    anchors.bottomMargin: 14
                     spacing: 8
 
                     RowLayout {

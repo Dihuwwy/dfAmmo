@@ -44,7 +44,7 @@ Rectangle {
         width: root.cellWidth
         height: root.height - 6
         radius: Theme.radius - 3
-        color: Theme.primary
+        color: Theme.dark ? Theme.fillPressed : Theme.card
         Behavior on x { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
     }
 
@@ -62,8 +62,8 @@ Rectangle {
                 Text {
                     anchors.centerIn: parent
                     text: modelData.label
-                    font.weight: Font.Medium
-                    color: index === root.currentIndex ? Theme.onPrimary : hover.hovered ? Theme.primary : Theme.textSecondary
+                    font.weight: index === root.currentIndex ? Font.DemiBold : Font.Normal
+                    color: index === root.currentIndex ? Theme.text : hover.hovered ? Theme.primary : Theme.textSecondary
                     Behavior on color { ColorAnimation { duration: Theme.fast } }
                 }
                 HoverHandler { id: hover }
