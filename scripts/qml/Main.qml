@@ -12,7 +12,7 @@ ApplicationWindow {
 
     title: ui.windowTitle
     width: 900
-    height: 940
+    height: 684
     minimumWidth: 820
     minimumHeight: 560
     color: Theme.window
@@ -31,98 +31,53 @@ ApplicationWindow {
         font.weight: Font.DemiBold
     }
 
-    component FieldLabel: Text {
-        Layout.preferredWidth: 92
-        color: Theme.textMuted
-    }
-
-    // One stage of the flow: a timeline marker, a heading and its step pills.
     component Stage: Item {
         id: stage
-
-        property string title
-        property string subtitle
-        property string stageState: "idle"
-        property bool first: false
-        property bool last: false
-        property bool compact: false
-        default property alias content: flow.data
-
+        required property int number
+        required property string title
+        property var stepIds: []
+        readonly property string stateName: ui.stages[number - 1]
+        readonly property color accent: ({ running: Theme.primary, success: Theme.success,
+                                           failed: Theme.danger })[stateName] || Theme.textMuted
         Layout.fillWidth: true
-        implicitHeight: body.implicitHeight + (last ? 0 : 16)
+        implicitHeight: steps.implicitHeight + 22
 
-        Rectangle {
-            x: 5
-            y: stage.first ? 10 : 0
-            width: 2
-            height: (stage.last ? 10 : stage.height) - y
-            color: "#E2E8F0"
-        }
-        Rectangle {
-            y: 4
-            width: 12
-            height: 12
-            radius: 6
-            color: ({ running: Theme.primary, success: "#10B981", failed: "#EF4444" })[stage.stageState] || "#CBD5E1"
-            Behavior on color { ColorAnimation { duration: 200 } }
-        }
-        Column {
-            id: body
-            x: 26
-            width: stage.width - 26
-            spacing: 8
-
-            Row {
-                spacing: 8
-
-                Text {
-                    id: stageTitle
-                    text: stage.title
-                    color: Theme.text
-                    font.pixelSize: 14
-                    font.weight: Font.DemiBold
-                }
-                Text {
-                    text: stage.subtitle
-                    color: Theme.textMuted
-                    anchors.baseline: stageTitle.baseline
-                }
-            }
-            Flow {
-                id: flow
-                width: parent.width
-                spacing: stage.compact ? 4 : 6
-            }
-        }
-    }
-
-    component Step: Row {
-        id: step
-
-        property bool arrow: true
-        property string label
-        property string stepState: "idle"
-        property string tip
-        property bool placeholder: false
-        property bool compact: false
-        signal activated()
-
-        spacing: compact ? 4 : 6
-
+        Rectangle { width: parent.width; height: 1; color: Theme.line }
         Text {
-            visible: step.arrow
-            text: "›"
-            color: "#94A3B8"
-            font.pixelSize: 14
-            anchors.verticalCenter: parent.verticalCenter
+            y: 11
+            height: 28
+            verticalAlignment: Text.AlignVCenter
+            text: stage.stateName === "success" ? "✓" : stage.stateName === "failed" ? "!" : "0" + stage.number
+            color: stage.accent
+            font.weight: Font.DemiBold
         }
-        StepPill {
-            text: step.label
-            stepState: step.stepState
-            tip: step.tip
-            compact: step.compact
-            enabled: !step.placeholder
-            onClicked: step.activated()
+        Text {
+            x: 29
+            y: 11
+            height: 28
+            verticalAlignment: Text.AlignVCenter
+            text: stage.title
+            color: stage.stateName === "idle" ? Theme.text : stage.accent
+            font.weight: Font.DemiBold
+        }
+        Flow {
+            id: steps
+            x: 140
+            y: 11
+            width: parent.width - x
+            spacing: 4
+            Repeater {
+                model: stage.number === 1 ? ui.navPills.length : stage.stepIds
+                StepPill {
+                    readonly property string stepKey: stage.number === 1 ? "" : modelData
+                    readonly property var info: stepKey ? ui.steps[stepKey] : ui.navPills[index]
+                    text: info.text
+                    tip: info.tooltip
+                    stepState: info.state
+                    compact: stage.number === 1
+                    onClicked: stepKey ? backend.runStep(stepKey) : backend.jumpToStep(index)
+                }
+            }
         }
     }
 
@@ -134,7 +89,7 @@ ApplicationWindow {
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
 
         background: Rectangle {
-            radius: 20
+            radius: 10
             color: Theme.card
         }
         Overlay.modal: Rectangle {
@@ -153,240 +108,104 @@ ApplicationWindow {
 
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: 12
-        spacing: 8
+        anchors.margins: 16
+        spacing: 12
 
-        // ── Connection and settings ──────────────────────────────────────
         RowLayout {
             Layout.fillWidth: true
-            Layout.fillHeight: false
             spacing: 8
-
-            Card {
-                Layout.preferredWidth: 300
-                Layout.fillHeight: true
-                implicitHeight: connection.implicitHeight + 28
-
-                ColumnLayout {
-                    id: connection
+            Image { source: ui.iconUrl; sourceSize: Qt.size(48, 48); Layout.preferredWidth: 24; Layout.preferredHeight: 24 }
+            Text { text: "dfAmmo"; font.pixelSize: 18; font.weight: Font.Bold; color: Theme.text }
+            Rectangle { Layout.leftMargin: 8; Layout.rightMargin: 8; implicitWidth: 1; implicitHeight: 16; color: Theme.line }
+            Rectangle {
+                implicitWidth: 7
+                implicitHeight: 7
+                radius: 4
+                color: ui.connected ? Theme.success : Theme.warning
+            }
+            Text {
+                text: bindArea.pressed ? "松开完成绑定" : ui.connected ? "WeGame 已连接" : "WeGame 未连接"
+                color: Theme.textSecondary
+                font.pixelSize: 12
+                MouseArea {
+                    id: bindArea
                     anchors.fill: parent
-                    anchors.leftMargin: 16
-                    anchors.rightMargin: 16
-                    anchors.topMargin: 14
-                    anchors.bottomMargin: 14
-                    spacing: 10
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Layout.fillHeight: false
-
-                        SectionTitle { text: "WeGame 客户端" }
-                        Item { Layout.fillWidth: true }
-                        Rectangle {
-                            implicitWidth: badgeText.implicitWidth + 20
-                            implicitHeight: 24
-                            radius: 12
-                            color: ui.connected ? "#D1FAE5" : Theme.warningSoft
-                            Behavior on color { ColorAnimation { duration: 200 } }
-
-                            Text {
-                                id: badgeText
-                                anchors.centerIn: parent
-                                text: ui.connected ? "已连接" : "未连接"
-                                color: ui.connected ? "#059669" : Theme.warning
-                                font.weight: Font.DemiBold
-                            }
-                        }
-                    }
-
-                    Rectangle {
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        Layout.minimumHeight: 34
-                        radius: Theme.radius
-                        color: Theme.fill
-
-                        Column {
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            anchors.leftMargin: 12
-                            anchors.rightMargin: 12
-                            anchors.verticalCenter: parent.verticalCenter
-                            spacing: 2
-
-                            Text {
-                                width: parent.width
-                                text: ui.connTitle
-                                color: Theme.textSecondary
-                                elide: Text.ElideRight
-                            }
-                            Text {
-                                width: parent.width
-                                visible: text !== ""
-                                text: ui.connSubtitle
-                                color: Theme.textMuted
-                                font.pixelSize: 12
-                                elide: Text.ElideRight
-                            }
-                        }
-                        HoverHandler { id: detailHover }
-                        Tip {
-                            visible: ui.connTooltip !== "" && detailHover.hovered
-                            text: ui.connTooltip
-                        }
-                    }
-
-                    // Press here, drag onto the WeGame window and release.
-                    Rectangle {
-                        id: bind
-                        Layout.fillWidth: true
-                        implicitHeight: Theme.controlHeight
-                        radius: Theme.radius
-                        enabled: !ui.controlsLocked
-                        color: !enabled ? "#F1F2F5" : bindArea.pressed ? "#BCD3FB"
-                             : bindArea.containsMouse ? Theme.primarySoftHover : Theme.primarySoft
-                        Behavior on color { ColorAnimation { duration: Theme.fast } }
-
-                        Row {
-                            anchors.centerIn: parent
-                            spacing: 6
-
-                            Glyph {
-                                code: ""
-                                color: bindLabel.color
-                                anchors.verticalCenter: parent.verticalCenter
-                            }
-                            Text {
-                                id: bindLabel
-                                text: bindArea.pressed ? "松开鼠标完成绑定"
-                                    : ui.connected ? "重新拖拽绑定" : "拖拽至 WeGame 窗口绑定"
-                                color: bind.enabled ? Theme.primary : Theme.textDisabled
-                                font.weight: Font.DemiBold
-                                anchors.verticalCenter: parent.verticalCenter
-                            }
-                        }
-                        MouseArea {
-                            id: bindArea
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: pressed ? Qt.CrossCursor : Qt.OpenHandCursor
-                            onPressed: backend.beginBind()
-                            onReleased: backend.endBind()
-                            onCanceled: backend.cancelBind()
-                        }
-                    }
+                    enabled: !ui.controlsLocked
+                    hoverEnabled: true
+                    cursorShape: pressed ? Qt.CrossCursor : Qt.OpenHandCursor
+                    onPressed: backend.beginBind()
+                    onReleased: backend.endBind()
+                    onCanceled: backend.cancelBind()
+                }
+                Tip {
+                    visible: bindArea.containsMouse && !bindArea.pressed
+                    text: [ui.connTitle, ui.connSubtitle, ui.connTooltip, "拖到 WeGame 窗口手动绑定"].filter(Boolean).join("\n")
                 }
             }
+            Item { Layout.fillWidth: true }
+            AppButton {
+                kind: "ghost"
+                glyph: ""
+                text: "采集模板"
+                onClicked: captureDialog.open()
+            }
+            AppButton {
+                kind: ui.gameDir ? "ghost" : "soft"
+                glyph: ""
+                text: ui.gameDir ? "设置" : "设置游戏目录"
+                tip: ui.gameDir
+                onClicked: settingsDialog.open()
+            }
+            AppButton {
+                kind: "ghost"
+                glyph: ""
+                tip: "关于 / 更新"
+                onClicked: aboutDialog.open()
+            }
+        }
 
-            Card {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                implicitHeight: settings.implicitHeight + 28
-
-                ColumnLayout {
-                    id: settings
-                    anchors.fill: parent
-                    anchors.leftMargin: 16
-                    anchors.rightMargin: 16
-                    anchors.topMargin: 14
-                    anchors.bottomMargin: 14
-                    spacing: 10
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Layout.fillHeight: false
-
-                        SectionTitle { text: "设置" }
-                        Item { Layout.fillWidth: true }
-                        AppButton {
-                            kind: "ghost"
-                            glyph: ""
-                            tip: "关于 / 更新"
-                            implicitWidth: 24
-                            implicitHeight: 24
-                            onClicked: aboutDialog.open()
-                        }
-                    }
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Layout.fillHeight: false
-                        enabled: !ui.controlsLocked
-                        spacing: 8
-
-                        FieldLabel { text: "游戏安装目录" }
-                        Field {
-                            id: gameDirField
-                            Layout.fillWidth: true
-                            text: ui.gameDir
-                            placeholderText: "请选择包含 DeltaForce 文件夹的安装目录"
-                            onEditingFinished: backend.setGameDir(text)
-                        }
-                        AppButton {
-                            text: "浏览..."
-                            onClicked: {
-                                const chosen = backend.chooseGameDir()
-                                if (chosen !== "")
-                                    gameDirField.text = chosen
-                            }
-                        }
-                    }
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Layout.fillHeight: false
-                        enabled: !ui.controlsLocked
-                        spacing: 8
-
-                        FieldLabel { text: "运行模式" }
-                        Segmented {
-                            options: [{ label: "半自动", value: "semi_auto" }, { label: "全自动·开发中", value: "full_auto" }]
-                            segmentWidth: 104
-                            tip: "全自动模式目前只执行到第四阶段的地图恢复请求，后续步骤尚未开放。"
-                            value: ui.operationMode
-                            onChosen: (value) => backend.setOperationMode(value)
-                        }
-                        Item { Layout.fillWidth: true }
-                        AppButton {
-                            visible: !window.semiAuto
-                            kind: "soft"
-                            glyph: ""
-                            text: {
-                                const parts = [ui.fullAutoLoopCount === 0 ? "无限循环" : ui.fullAutoLoopCount + "轮"]
-                                parts.push(ui.fullAutoSafeboxSize === "default" ? "默认箱" : ui.fullAutoSafeboxSize + "格箱")
-                                if (ui.fullAutoClaimMail)
-                                    parts.push("领邮件")
-                                return parts.join(" · ")
-                            }
-                            tip: "配置全自动循环次数、安全箱规格与邮件领取"
-                            onClicked: fullAutoSheet.open()
-                        }
-                    }
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Layout.fillHeight: false
-                        enabled: !ui.controlsLocked
-                        spacing: 8
-
-                        FieldLabel { text: "目标地图" }
-                        Segmented {
-                            enabled: ui.mapEnabled
-                            options: [{ label: "长弓溪谷", value: "changgong" }, { label: "AZ3", value: "az3" }]
-                            value: ui.mapId
-                            tip: ui.mapEnabled ? "" : "任务执行或保留继续进度时不能切换地图"
-                            onChosen: (value) => backend.setMapId(value)
-                        }
-                        Item { Layout.fillWidth: true }
-                        Check {
-                            text: "检查补齐队友"
-                            tip: "行动前检查补齐队友，未勾选时自动开启"
-                            checked: ui.fillTeammates
-                            onToggled: {
-                                backend.setFillTeammates(checked)
-                                checked = Qt.binding(() => ui.fillTeammates)
-                            }
-                        }
+        Card {
+            Layout.fillWidth: true
+            implicitHeight: 62
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: 16
+                anchors.rightMargin: 16
+                enabled: !ui.controlsLocked
+                spacing: 10
+                Text { text: "模式"; color: Theme.textMuted }
+                Segmented {
+                    options: [{ label: "半自动", value: "semi_auto" }, { label: "全自动·开发中", value: "full_auto" }]
+                    segmentWidth: 101
+                    tip: "全自动模式目前只执行到第四阶段的地图恢复请求。"
+                    value: ui.operationMode
+                    onChosen: (value) => backend.setOperationMode(value)
+                }
+                AppButton {
+                    visible: !window.semiAuto
+                    kind: "soft"
+                    glyph: ""
+                    tip: "全自动设置"
+                    onClicked: fullAutoSheet.open()
+                }
+                Rectangle { Layout.leftMargin: 8; Layout.rightMargin: 8; implicitWidth: 1; implicitHeight: 18; color: Theme.line }
+                Text { text: "地图"; color: Theme.textMuted }
+                Segmented {
+                    enabled: ui.mapEnabled
+                    segmentWidth: 78
+                    options: [{ label: "长弓溪谷", value: "changgong" }, { label: "AZ3", value: "az3" }]
+                    value: ui.mapId
+                    tip: ui.mapEnabled ? "" : "任务执行或保留继续进度时不能切换地图"
+                    onChosen: (value) => backend.setMapId(value)
+                }
+                Item { Layout.fillWidth: true }
+                Check {
+                    text: "检查补齐队友"
+                    tip: "行动前检查补齐队友，未勾选时自动开启"
+                    checked: ui.fillTeammates
+                    onToggled: {
+                        backend.setFillTeammates(checked)
+                        checked = Qt.binding(() => ui.fillTeammates)
                     }
                 }
             }
@@ -406,7 +225,7 @@ ApplicationWindow {
                 onClicked: backend.startCardMail()
             }
             AppButton {
-                kind: ui.paused ? "soft" : "surface"
+                kind: ui.paused ? "soft" : "tonal"
                 glyph: ""
                 text: "继续"
                 tip: "继续执行 (Ctrl+F12)"
@@ -422,57 +241,12 @@ ApplicationWindow {
                 onClicked: backend.emergencyStop()
             }
             Item { Layout.fillWidth: true }
-            AppButton {
-                kind: "surface"
-                glyph: ""
-                text: "采集模板"
-                onClicked: captureDialog.open()
-            }
-            Rectangle {
-                id: status
-
-                readonly property var tones: ({
-                    running: ["#D3E3FD", "#0B57D0"],
-                    success: ["#D1FAE5", "#059669"],
-                    failed: ["#FEE2E2", "#DC2626"]
-                })
-                readonly property var tone: tones[ui.statusState] || ["#E8F0FE", "#1967D2"]
-
-                Layout.preferredWidth: 250
-                implicitHeight: Theme.controlHeight
-                radius: height / 2
-                color: tone[0]
-                Behavior on color { ColorAnimation { duration: 200 } }
-
-                Row {
-                    anchors.centerIn: parent
-                    spacing: 7
-
-                    Rectangle {
-                        id: statusDot
-                        width: 7
-                        height: 7
-                        radius: 3.5
-                        color: status.tone[1]
-                        anchors.verticalCenter: parent.verticalCenter
-
-                        SequentialAnimation on opacity {
-                            running: ui.statusState === "running"
-                            loops: Animation.Infinite
-                            alwaysRunToEnd: true
-                            NumberAnimation { to: 0.25; duration: 600; easing.type: Easing.InOutSine }
-                            NumberAnimation { to: 1; duration: 600; easing.type: Easing.InOutSine }
-                        }
-                    }
-                    Text {
-                        width: Math.min(implicitWidth, status.width - 44)
-                        text: ui.statusText
-                        color: status.tone[1]
-                        font.weight: Font.DemiBold
-                        elide: Text.ElideRight
-                        anchors.verticalCenter: parent.verticalCenter
-                    }
-                }
+            Text {
+                Layout.maximumWidth: 360
+                text: ui.statusText
+                color: ({ running: Theme.primary, success: Theme.success, failed: Theme.danger })[ui.statusState] || Theme.textMuted
+                elide: Text.ElideRight
+                font.weight: Font.Medium
                 HoverHandler { id: statusHover }
                 Tip {
                     visible: ui.statusTooltip !== "" && statusHover.hovered
@@ -489,7 +263,7 @@ ApplicationWindow {
 
             handle: Item {
                 id: grip
-                implicitHeight: 8
+                implicitHeight: 12
 
                 Rectangle {
                     anchors.centerIn: parent
@@ -530,7 +304,7 @@ ApplicationWindow {
                         RowLayout {
                             Layout.fillWidth: true
                             Layout.fillHeight: false
-                            Layout.bottomMargin: 14
+                            Layout.bottomMargin: 8
                             spacing: 8
 
                             SectionTitle { text: "执行流程" }
@@ -538,7 +312,7 @@ ApplicationWindow {
                                 visible: !window.semiAuto
                                 implicitHeight: 24
                                 implicitWidth: roundBadgeText.implicitWidth + 16
-                                radius: 12
+                                radius: Theme.radius
                                 color: Theme.primarySoft
 
                                 Text {
@@ -567,6 +341,7 @@ ApplicationWindow {
                                 onClicked: backend.takeoverNavigation()
                             }
                             AppButton {
+                                kind: "ghost"
                                 glyph: ""
                                 text: "重置状态"
                                 enabled: !ui.controlsLocked && (!ui.stopEnabled || ui.paused)
@@ -575,120 +350,30 @@ ApplicationWindow {
                             }
                         }
 
+                        Stage { number: 1; title: "游戏导航" }
+                        Stage { number: 2; title: "隔离 Pak"; stepIds: ["rename_pak", "open_paks"] }
                         Stage {
-                            first: true
-                            compact: true
-                            title: "阶段一"
-                            subtitle: "游戏内自动导航"
-                            stageState: ui.stages[0]
-
-                            Repeater {
-                                model: ui.navPills.length
-
-                                Step {
-                                    arrow: index > 0
-                                    compact: true
-                                    label: ui.navPills[index].text
-                                    stepState: ui.navPills[index].state
-                                    tip: ui.navPills[index].tooltip
-                                    onActivated: backend.jumpToStep(index)
-                                }
-                            }
+                            number: 3
+                            title: "资源与重启"
+                            stepIds: ["wait_wegame", "click_more", "assets_manage", "delete_map", "restart_game"]
                         }
-
                         Stage {
-                            title: "阶段二"
-                            subtitle: "隔离 Pak 补丁文件"
-                            stageState: ui.stages[1]
-
-                            Repeater {
-                                model: ["rename_pak", "open_paks"]
-
-                                Step {
-                                    arrow: false
-                                    label: ui.steps[modelData].text
-                                    stepState: ui.steps[modelData].state
-                                    tip: ui.steps[modelData].tooltip
-                                    onActivated: backend.runStep(modelData)
-                                }
-                            }
+                            number: 4
+                            title: "返回与恢复"
+                            stepIds: window.semiAuto ? ["detect_result", "restore_pak", "redownload_map", "warehouse"]
+                                                  : ["detect_result", "restore_pak", "redownload_map"]
                         }
-
-                        Stage {
-                            title: "阶段三"
-                            subtitle: "WeGame 修复重置与拉起"
-                            stageState: ui.stages[2]
-
-                            Repeater {
-                                model: ["wait_wegame", "click_more", "assets_manage", "delete_map", "restart_game"]
-
-                                Step {
-                                    arrow: index > 0
-                                    label: ui.steps[modelData].text
-                                    stepState: ui.steps[modelData].state
-                                    tip: ui.steps[modelData].tooltip
-                                    onActivated: backend.runStep(modelData)
-                                }
-                            }
-                        }
-
-                        Stage {
-                            last: window.semiAuto
-                            title: "阶段四"
-                            subtitle: "重返大厅与恢复地图"
-                            stageState: ui.stages[3]
-
-                            Repeater {
-                                model: ["detect_result", "restore_pak", "redownload_map", "warehouse"]
-
-                                Step {
-                                    visible: modelData !== "warehouse" || window.semiAuto
-                                    arrow: index > 0
-                                    label: ui.steps[modelData].text
-                                    stepState: ui.steps[modelData].state
-                                    tip: ui.steps[modelData].tooltip
-                                    onActivated: backend.runStep(modelData)
-                                }
-                            }
-                        }
-
                         Stage {
                             visible: !window.semiAuto
-                            title: "阶段五"
-                            subtitle: "战备整备"
-                            stageState: ui.stages[4]
-
-                            Repeater {
-                                model: ["claim_mail", "select_safebox", "custom_loadout"]
-
-                                Step {
-                                    arrow: index > 0
-                                    label: ui.steps[modelData].text
-                                    stepState: ui.steps[modelData].state
-                                    tip: ui.steps[modelData].tooltip
-                                    onActivated: backend.runStep(modelData)
-                                }
-                            }
+                            number: 5
+                            title: "战备整备"
+                            stepIds: ["claim_mail", "select_safebox", "custom_loadout"]
                         }
-
                         Stage {
                             visible: !window.semiAuto
-                            last: true
-                            title: "阶段六"
-                            subtitle: "重连与循环"
-                            stageState: ui.stages[5]
-
-                            Repeater {
-                                model: ["wait_map_recovery", "switch_mode_reconnect", "suicide_exit", "loop_stage_one"]
-
-                                Step {
-                                    arrow: index > 0
-                                    label: ui.steps[modelData].text
-                                    stepState: ui.steps[modelData].state
-                                    tip: ui.steps[modelData].tooltip
-                                    onActivated: backend.runStep(modelData)
-                                }
-                            }
+                            number: 6
+                            title: "重连与循环"
+                            stepIds: ["wait_map_recovery", "switch_mode_reconnect", "suicide_exit", "loop_stage_one"]
                         }
                     }
                 }
@@ -714,6 +399,7 @@ ApplicationWindow {
                         SectionTitle { text: "运行日志" }
                         Item { Layout.fillWidth: true }
                         AppButton {
+                            kind: "ghost"
                             glyph: ""
                             text: "复制"
                             tip: "复制当前所有运行日志"
@@ -721,6 +407,7 @@ ApplicationWindow {
                             onClicked: backend.copyLog()
                         }
                         AppButton {
+                            kind: "ghost"
                             glyph: ""
                             text: "清空"
                             tip: "清空当前显示的日志"
@@ -749,7 +436,7 @@ ApplicationWindow {
                                 wrapMode: TextEdit.Wrap
                                 padding: 8
                                 color: "#E2E8F0"
-                                selectionColor: "#3B5B9A"
+                                selectionColor: "#275F5B"
                                 selectedTextColor: "#FFFFFF"
                                 font: ui.logFont
                                 ContextMenu.menu: TextMenu { target: logText }
@@ -817,6 +504,30 @@ ApplicationWindow {
         }
     }
 
+    Sheet {
+        id: settingsDialog
+        width: 580
+        contentItem: ColumnLayout {
+            spacing: 14
+            RowLayout {
+                SectionTitle { text: "游戏安装目录" }
+                Item { Layout.fillWidth: true }
+                AppButton { kind: "ghost"; glyph: ""; tip: "关闭"; onClicked: settingsDialog.close() }
+            }
+            RowLayout {
+                enabled: !ui.controlsLocked
+                Field {
+                    Layout.fillWidth: true
+                    text: ui.gameDir
+                    placeholderText: "请选择包含 DeltaForce 文件夹的安装目录"
+                    onEditingFinished: backend.setGameDir(text)
+                }
+                AppButton { text: "浏览…"; onClicked: backend.chooseGameDir() }
+            }
+            Text { text: "WeGame 会自动连接。需要手动绑定时，将顶部连接状态拖到 WeGame 窗口。"; color: Theme.textMuted }
+        }
+    }
+
     // ── About and updates ────────────────────────────────────────────────
     Sheet {
         id: aboutDialog
@@ -864,7 +575,7 @@ ApplicationWindow {
             }
 
             Text {
-                text: '<a href="' + ui.repoUrl + '" style="color:#0B57D0;text-decoration:none;">GitHub 项目主页</a>'
+                text: '<a href="' + ui.repoUrl + '" style="color:#08756A;text-decoration:none;">GitHub 项目主页</a>'
                 textFormat: Text.RichText
                 onLinkActivated: (link) => Qt.openUrlExternally(link)
 

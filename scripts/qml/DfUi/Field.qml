@@ -13,7 +13,7 @@ TextField {
     verticalAlignment: TextInput.AlignVCenter
     color: enabled ? Theme.text : Theme.textDisabled
     placeholderTextColor: "#8A93A6"
-    selectionColor: "#BCD3FB"
+    selectionColor: "#B6DED7"
     selectedTextColor: Theme.text
     selectByMouse: true
     ContextMenu.menu: TextMenu {
@@ -23,7 +23,7 @@ TextField {
 
     background: Rectangle {
         radius: Theme.radius
-        color: control.activeFocus ? "#E1E9F8" : Theme.fill
+        color: control.activeFocus ? Theme.primarySoft : Theme.fill
         Behavior on color { ColorAnimation { duration: Theme.fast } }
     }
 }

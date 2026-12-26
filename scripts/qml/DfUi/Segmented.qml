@@ -42,8 +42,8 @@ Rectangle {
         y: 3
         width: root.segmentWidth
         height: root.height - 6
-        radius: Theme.radius - 3
-        color: Theme.primary
+        radius: 3
+        color: Theme.card
         Behavior on x { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
     }
 
@@ -61,8 +61,8 @@ Rectangle {
                 Text {
                     anchors.centerIn: parent
                     text: modelData.label
-                    font.weight: Font.Medium
-                    color: index === root.currentIndex ? "#FFFFFF" : hover.hovered ? Theme.primary : "#475569"
+                    font.weight: index === root.currentIndex ? Font.DemiBold : Font.Medium
+                    color: index === root.currentIndex || hover.hovered ? Theme.primary : Theme.textSecondary
                     Behavior on color { ColorAnimation { duration: Theme.fast } }
                 }
                 HoverHandler { id: hover }
