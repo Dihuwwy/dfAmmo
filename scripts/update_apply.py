@@ -12,7 +12,7 @@ import tempfile
 from scripts.update_service import UpdateService, git_command, is_link, portable_file, safe_relative
 
 
-def wait_for_exit(pid: int, cancel_path: Path) -> None:
+def wait_for_exit(pid: int, cancel_path: Path) -> bool:
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
     kernel.OpenProcess.restype = wintypes.HANDLE
@@ -22,17 +22,17 @@ def wait_for_exit(pid: int, cancel_path: Path) -> None:
     handle = kernel.OpenProcess(0x00100000, False, pid)
     if not handle:
         if ctypes.get_last_error() == 87:
-            return
+            return True
         raise ctypes.WinError(ctypes.get_last_error())
     try:
         for _ in range(60):
-            if cancel_path.exists():
-                raise RuntimeError("已取消更新。")
             status = kernel.WaitForSingleObject(handle, 1000)
             if status == 0:
-                return
+                return True
             if status != 258:
                 raise ctypes.WinError(ctypes.get_last_error())
+            if cancel_path.exists():
+                return False
         raise RuntimeError("程序未能在 60 秒内退出，已取消文件替换。")
     finally:
         kernel.CloseHandle(handle)
@@ -174,10 +174,14 @@ def run(plan_path: str) -> int:
         raise RuntimeError("另一个实例正在安装更新，请等待完成。")
     try:
         (path.parent / "ready").touch()
-        wait_for_exit(int(plan["parent_pid"]), path.parent / "cancel")
+        restart = wait_for_exit(int(plan["parent_pid"]), path.parent / "cancel")
+        if not restart:
+            # The running client already handled cancellation.
+            lock.close()
+            return 0
         if (path.parent / "cancel").exists():
+            result["cancelled"] = True
             raise RuntimeError("已取消更新。")
-        restart = True
         if plan["mode"] == "portable":
             info = json.loads((payload / "release_info.json").read_text(encoding="utf-8"))
             if info["version"] != plan["version"]:
@@ -200,7 +204,8 @@ def run(plan_path: str) -> int:
         (path.parent / "done").touch()
     except Exception as exc:
         result["message"] = str(exc)
-        if restart:
+        if restart and not result.get("cancelled"):
+            result["install_failed"] = True
             restart = pause_auto_updates(root, path.parent)
             result["message"] += "；自动更新已暂停，请在“关于”中手动重试。" if restart else "；请手动启动程序并检查更新日志。"
     result_path.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")

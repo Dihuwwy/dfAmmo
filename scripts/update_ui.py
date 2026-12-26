@@ -79,13 +79,15 @@ class UpdateMixin:
         if result_path.is_file():
             try:
                 result = json.loads(result_path.read_text(encoding="utf-8"))
-                message = (f"已更新至 v{result['version']}。" if result.get("ok")
-                           else f"更新未完成：{result.get('message', '未知错误')}。")
-                self.write_log(message)
-                if not result.get("ok"):
+                result_path.unlink()
+                if result.get("cancelled"):
+                    self.write_log("已取消更新，自动更新设置保持不变。")
+                    return
+                self.write_log(f"已更新至 v{result['version']}。" if result.get("ok")
+                               else f"更新未完成：{result.get('message', '未知错误')}")
+                if result.get("install_failed"):
                     self.config = replace(self.config, auto_update=False)
                     self._set_ui(autoUpdate=False)
-                result_path.unlink()
             except (OSError, ValueError, KeyError) as exc:
                 self.write_log(f"读取更新结果失败：{exc}")
         if self.config.check_updates_on_startup:
