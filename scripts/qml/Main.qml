@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import QtQuick.Templates as T
 import DfUi
 
 // The view only renders `ui` (state published by the controller) and calls
