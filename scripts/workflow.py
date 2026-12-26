@@ -10,6 +10,7 @@ import psutil
 import win32api
 import win32con
 import win32event
+import win32gui
 from scripts.task_control import TaskControl, ControlInterrupted
 from scripts.step_progress import StepProgress
 
@@ -158,7 +159,7 @@ class Workflow:
                            threshold: float = 0.78) -> str:
         """Tell which WeGame step the screen is at, for resuming after a stop."""
         self.control.check()
-        if self.window_binder.bind_by_title("资源包管理") is not None:
+        if self.window_binder.find_resource_manager() is not None:
             return "delete_map"
         self._bring_to_front(bound_window)
         menu_path = TEMPLATE_DIR / menu_template_name
@@ -430,6 +431,16 @@ class Workflow:
         self.clicker.click(position, current_window.handle)
         return position
 
+    def _open_resource_manager(self, position, window_handle, timeout):
+        self.clicker.click(position, window_handle)
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            self.control.check()
+            if self.window_binder.find_resource_manager() is not None:
+                return position
+            self.control.wait(0.15)
+        raise TimeoutError("已点击管理菜单，但未检测到 WeGame 资源包管理器窗口。")
+
     def click_assets_manage(
         self,
         bound_window: BoundWindow,
@@ -437,8 +448,11 @@ class Workflow:
         threshold: float = 0.78,
         timeout: float = 6.0,
         more_template: str = "wegame_more.png",
-    ) -> ElementPosition:
+    ) -> ElementPosition | None:
         """Click '游戏资源包管理' from the popup menu."""
+        if self.window_binder.find_resource_manager() is not None:
+            self.report_progress("资源包管理器已打开，跳过菜单点击。")
+            return None
         template_path = TEMPLATE_DIR / template_name
         if not template_path.exists():
             raise FileNotFoundError(f"缺少游戏资源包管理模板：{template_name}")
@@ -454,8 +468,7 @@ class Workflow:
             result = self.locator.match_by_image(template_path, current_window, threshold)
             best_confidence = max(best_confidence, result.position.confidence)
             if result.matched:
-                self.clicker.click(result.position, current_window.handle)
-                return result.position
+                return self._open_resource_manager(result.position, current_window.handle, timeout)
 
             frame, _, dismissed = self.close_battle_report(current_window)
             height, width = frame.shape[:2]
@@ -463,10 +476,7 @@ class Workflow:
                 frame, template_path, BoundWindow(0, right=width, bottom=height), threshold)
             best_confidence = max(best_confidence, screen_result.position.confidence)
             if screen_result.matched:
-                # The popup menu can be a separate WeGame window; the foreground
-                # check accepts any window owned by the same client process.
-                self.clicker.click(screen_result.position, current_window.handle)
-                return screen_result.position
+                return self._open_resource_manager(screen_result.position, current_window.handle, timeout)
 
             if dismissed and not reopened:
                 self.report_progress("战报消失后仍未找到资源包管理菜单，重新点击更多按钮。")
@@ -490,7 +500,6 @@ class Workflow:
         confirm_template_name: str = "wegame_resource_delete_confirm.png",
         confirm_timeout: float = 10.0,
         bin_template_name: str = "wegame_bin.png",
-        manager_header_template: str = "wegame_resource_manager_header.png",
         game_install_dir: str = "",
         pak_names: tuple[str, ...] = DEFAULT_PAK_NAMES,
     ) -> ElementPosition:
@@ -514,8 +523,12 @@ class Workflow:
         bin_path = TEMPLATE_DIR / bin_template_name
         if not bin_path.exists():
             raise FileNotFoundError(f"缺少垃圾桶图标模板：{bin_template_name}")
-        if not (TEMPLATE_DIR / manager_header_template).exists():
-            raise FileNotFoundError(f"缺少资源管理器顶部模板：{manager_header_template}")
+        manager = self.window_binder.find_resource_manager()
+        if manager is None:
+            if "confirm" in self.progress.completed and "bin" in self.progress.completed:
+                return self.progress.completed["bin"]
+            raise RuntimeError("未找到 WeGame 资源包管理器，请先打开管理器。")
+        manager_handle = manager.handle
 
         if "bin" not in self.progress.completed:
             dialog = self.locator.match_on_screen(TEMPLATE_DIR / confirm_template_name, threshold,
@@ -523,8 +536,7 @@ class Workflow:
             if dialog.matched:
                 self.progress.completed["bin"] = dialog.position
         if "bin" in self.progress.completed:
-            return self._finish_resource_delete(confirm_template_name, manager_header_template,
-                                                threshold, confirm_timeout, guard)
+            return self._finish_resource_delete(confirm_template_name, threshold, confirm_timeout, guard, manager_handle)
 
         deadline = time.monotonic() + timeout
         best_confidence = 0.0
@@ -532,16 +544,8 @@ class Workflow:
 
         while time.monotonic() < deadline:
             self.control.check()
-            # Ensure the resource manager window is active so it renders in focus (better match confidence)
-            # and receives the scroll events properly.
-            resource_window = self.window_binder.bind_by_title("资源包管理")
-            if resource_window:
-                try:
-                    self.window_binder.activate(resource_window)
-                except ControlInterrupted:
-                    raise
-                except Exception:
-                    pass
+            if self.window_binder.activate(manager).handle != manager_handle:
+                raise RuntimeError("资源包管理器窗口已变化，请重新打开管理器。")
             self.control.wait(max(0, scroll_interval - (time.monotonic() - last_scroll_at)))
             result = self.locator.match_resource_card(template_path, threshold)
             best_confidence = max(best_confidence, result.position.confidence)
@@ -556,8 +560,6 @@ class Workflow:
                 settled = self.locator.match_resource_card(template_path, threshold)
                 if not settled.matched or abs(settled.position.y - pos.y) > 3:
                     continue
-                manager_handle = (resource_window or self.window_binder.bind_at_position(pos.x, pos.y)).handle
-                self.progress.completed["manager_handle"] = manager_handle
                 try:
                     click_pos = self.progress.run("bin", lambda: self.click_card_bin(
                         settled.position, bin_path, threshold, timeout=min(1.5, max(0, deadline - time.monotonic())),
@@ -568,15 +570,13 @@ class Workflow:
                     last_scroll_at = time.monotonic()
                     continue
                 self.report_progress(f"已发送删除点击：x={click_pos.x}, y={click_pos.y}；等待确认删除弹窗验证。")
-                return self._finish_resource_delete(confirm_template_name, manager_header_template,
-                                                    threshold, confirm_timeout, guard, manager_handle)
+                return self._finish_resource_delete(confirm_template_name, threshold, confirm_timeout, guard, manager_handle)
 
             # Scroll the resource-manager window downward every scroll_interval seconds
             now = time.monotonic()
             if now - last_scroll_at >= scroll_interval:
                 last_scroll_at = now
-                hwnd_to_scroll = resource_window.handle if resource_window else None
-                self._scroll_active_window_down(scroll_step, hwnd_to_scroll)
+                self._scroll_active_window_down(scroll_step, manager_handle)
 
             self.control.wait(0.3)
 
@@ -585,12 +585,10 @@ class Workflow:
             f"最高相似度={best_confidence:.3f}，阈值={threshold:.3f}"
         )
 
-    def _finish_resource_delete(self, confirmation, header, threshold, timeout, guard,
-                                manager_handle: int | None = None):
+    def _finish_resource_delete(self, confirmation, threshold, timeout, guard, manager_handle):
         self.progress.run("confirm", lambda: self.confirm_resource_delete(
             confirmation, threshold, timeout, before_click=guard, window_handle=manager_handle))
-        self.progress.run("close", lambda: self.close_resource_manager(
-            header, threshold, window_handle=manager_handle or self.progress.completed.get("manager_handle")))
+        self.progress.run("close", lambda: self.close_resource_manager(manager_handle))
         return self.progress.completed["bin"]
 
     def click_card_bin(
@@ -684,32 +682,26 @@ class Workflow:
         self.clicker.click(click_position, window_handle)
         return position
 
-    def close_resource_manager(self, template_name="wegame_resource_manager_header.png", threshold=0.78,
-                               timeout=10.0, window_handle=None):
-        template_path = TEMPLATE_DIR / template_name
-        if not template_path.exists():
-            raise FileNotFoundError(f"缺少资源管理器顶部模板：{template_name}")
-        # Only the minimize/close pair is stable across WeGame header layouts.
-        icons = self.locator.get_template(template_path)[10:50, -98:-10]
+    def close_resource_manager(self, window_handle: int, timeout=10.0):
+        self.control.wait(0.5)
+        manager = self.window_binder.find_resource_manager()
+        if manager is None or manager.handle != window_handle:
+            raise RuntimeError("资源包管理器窗口已变化，已取消关闭请求。")
+        self.control.check()
+        try:
+            win32gui.PostMessage(window_handle, win32con.WM_CLOSE, 0, 0)
+        except win32gui.error as exc:
+            if exc.winerror == 5:
+                raise RuntimeError("关闭请求被拒绝，请以管理员身份运行 dfAmmo。") from exc
+            raise
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             self.control.check()
-            manager = (self.window_binder.bind_by_handle(window_handle) if window_handle
-                       else self.window_binder.bind_by_title("资源包管理"))
-            if manager is None:
-                self.control.wait(0.3)
-                continue
-            corner = replace(manager, left=manager.right - 160, bottom=manager.top + 80)
-            result = self.locator.match_in_source(
-                self.locator.grab_window_bgr(corner), icons, corner, threshold)
-            if result.matched:
-                # The close icon is 24 px to the right of the pair's midpoint.
-                position = ElementPosition(result.position.x + 24, result.position.y, result.position.confidence)
-                self.clicker.click(position, manager.handle)
-                self.report_progress(f"已发送资源管理器关闭点击：x={position.x}, y={position.y}")
+            if not win32gui.IsWindow(window_handle) or not win32gui.IsWindowVisible(window_handle):
+                self.report_progress("资源包管理器已关闭。")
                 return
-            self.control.wait(min(0.3, max(0, deadline - time.monotonic())))
-        raise TimeoutError("已点击确认删除，但未定位到资源包管理器关闭按钮，已停止后续启动。")
+            self.control.wait(0.1)
+        raise TimeoutError("已发送关闭请求，资源包管理器仍未关闭，已停止后续启动。")
 
     def _scroll_active_window_down(self, clicks: int = 3, hwnd: int | None = None) -> None:
         """Scroll the resource manager downward through the shared SendInput path."""

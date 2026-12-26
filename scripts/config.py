@@ -32,7 +32,6 @@ CHANGGONG_EXTRA_FILES = tuple(
 )
 TEMPLATE_RENAMES = {
     "wegame_assets_manage.png": "wegame_resource_manager_menu.png",
-    "wegame_assests_manage.png": "wegame_resource_manager_header.png",
     "wegame_confirmdelete.png": "wegame_resource_delete_confirm.png",
     "wegame_delete_map.png": "wegame_changgong_map_card.png",
     "wegame_az3_map.png": "wegame_az3_map_card.png",
@@ -83,7 +82,6 @@ class AppConfig:
     wegame_assets_manage_template: str = "wegame_resource_manager_menu.png"
     wegame_delete_map_template: str = "wegame_changgong_map_card.png"
     wegame_bin_template: str = "wegame_bin.png"
-    wegame_manager_header_template: str = "wegame_resource_manager_header.png"
     wegame_confirm_delete_template: str = "wegame_resource_delete_confirm.png"
     confirm_delete_timeout_seconds: int = 10
     wegame_ready_timeout_seconds: int = 60

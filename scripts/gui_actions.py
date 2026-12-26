@@ -165,9 +165,8 @@ class ActionsMixin:
                         confirm_timeout=cfg.confirm_delete_timeout_seconds,
                         game_install_dir=cfg.game_install_dir,
                         pak_names=cfg.active_pak_names,
-                        bin_template_name=cfg.wegame_bin_template,
-                        manager_header_template=cfg.wegame_manager_header_template),
-                lambda pos: f"已发送 WeGame 确定及关闭点击，保留本地重命名文件 (x={pos.x}, y={pos.y})。", f"删除{cfg.map_name}", 1.0),
+                        bin_template_name=cfg.wegame_bin_template),
+                "已发送 WeGame 确认操作，资源包管理器已关闭。", f"删除{cfg.map_name}", 1.0),
             "restart_game": ("重新启动游戏...",
                 partial(wf.click_start_button, window, cfg.start_button_templates, threshold),
                 lambda ret: f"已点击启动按钮 {ret[1].name} (x={ret[0].x}, y={ret[0].y})。",
@@ -241,6 +240,17 @@ class ActionsMixin:
             self.write_log("绑定到了工具窗口本身，请拖到 WeGame 窗口上再松开。")
             return
 
+        self._set_wegame_binding(bound_window)
+
+    def _ensure_wegame_bound(self) -> bool:
+        if self.bound_window is None:
+            window = self.workflow.window_binder.find_wegame()
+            if window is None:
+                return False
+            self._set_wegame_binding(window)
+        return True
+
+    def _set_wegame_binding(self, bound_window):
         self.bound_window = bound_window
         self._set_ui(
             connected=True,
@@ -532,6 +542,7 @@ class ActionsMixin:
             if self.config.operation_mode != "semi_auto":
                 self.write_log(f"全自动模式：开始 {self._format_full_auto_round()} 流程。")
         self.workflow.progress.enter("launch")
+        self._ensure_wegame_bound()
         self._continue_after_navigation = self.is_continuous_mode
         self.workflow.control.paused.clear()
         if not (yield from self._require_pak_targets()):
@@ -683,7 +694,7 @@ class ActionsMixin:
         if not process_exited:
             self.set_step_state("nav_game", "failed", message)
             return
-        if self.bound_window is not None:
+        if self._ensure_wegame_bound():
             try:
                 self.bound_window = yield lambda: self.workflow.window_binder.activate(self.bound_window)
             except ControlInterrupted:
@@ -716,7 +727,7 @@ class ActionsMixin:
             return
         self._sync_pak_button_state()
         self.set_step_state("rename_pak", "success")
-        if self.is_continuous_mode and self.bound_window is not None:
+        if self.is_continuous_mode and self._ensure_wegame_bound():
             yield from self._run_wegame_post_process_tasks()
         else:
             self._offer_continue("wait_wegame")
@@ -1025,7 +1036,7 @@ class ActionsMixin:
 
     def _dbg_require_bound(self) -> bool:
         """Return True if WeGame window is bound; log an error otherwise."""
-        if self.bound_window is None:
+        if not self._ensure_wegame_bound():
             self.write_log("调试：需要先绑定 WeGame 窗口才能使用此功能。")
             return False
         return True
@@ -1132,7 +1143,7 @@ class ActionsMixin:
                 self.write_log("调试：【已屏蔽 Pak】已重命名为 .disabled 状态（再点一次恢复正常）。")
                 if self.is_continuous_mode:
                     self.write_log("连续模式：已屏蔽 Pak，继续执行阶段 3 WeGame 流程...")
-                    if self.bound_window is not None:
+                    if self._ensure_wegame_bound():
                         yield from self._run_wegame_post_process_tasks()
                     else:
                         self.write_log("调试：未绑定 WeGame 窗口，无法继续执行阶段 3。")

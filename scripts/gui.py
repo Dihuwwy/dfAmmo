@@ -99,7 +99,8 @@ class MainController(ActionsMixin, UpdateMixin, QObject):
         self._restore_geometry()
         if self.config.save_error:
             self.write_log(self.config.save_error)
-        self.write_log("请先绑定 WeGame 主窗口（如游戏已在运行，可直接点击“开始卡邮件”）。")
+        if not self._ensure_wegame_bound():
+            self.write_log("未自动找到 WeGame 主窗口，可手动拖拽绑定或打开 WeGame 后再开始。")
 
     # ── View Setup ───────────────────────────────────────────────────────────
 

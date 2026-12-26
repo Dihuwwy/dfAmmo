@@ -97,13 +97,13 @@ class ElementLocator:
     def match_in_source(
         self,
         source: np.ndarray,
-        template_path: str | Path | np.ndarray,
+        template_path: str | Path,
         bound_window: BoundWindow,
         threshold: float = 0.82,
         *,
         exhaustive: bool = False,
     ) -> MatchResult:
-        template = template_path if isinstance(template_path, np.ndarray) else self.get_template(template_path)
+        template = self.get_template(template_path)
         source_height, source_width = source.shape[:2]
         template_height, template_width = template.shape[:2]
 

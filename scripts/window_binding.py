@@ -60,7 +60,7 @@ class WindowBinder:
 
         return self.bind_by_handle(handle)
 
-    def _window_candidates(self, process_id=None, title="") -> list[BoundWindow]:
+    def _window_candidates(self, process_id=None, title="", class_name="") -> list[BoundWindow]:
         candidates = []
         def collect(handle, _):
             try:
@@ -69,6 +69,8 @@ class WindowBinder:
                 if process_id is not None and win32process.GetWindowThreadProcessId(handle)[1] != process_id:
                     return True
                 if title and title not in win32gui.GetWindowText(handle):
+                    return True
+                if class_name and win32gui.GetClassName(handle) != class_name:
                     return True
                 window = self.bind_by_handle(handle)
                 if window.right > window.left and window.bottom > window.top:
@@ -85,10 +87,18 @@ class WindowBinder:
                    key=lambda w: (bool(w.title.strip()), (w.right-w.left)*(w.bottom-w.top)))
 
 
-    def bind_by_title(self, title_substring: str) -> BoundWindow | None:
-        candidates = self._window_candidates(title=title_substring)
-        return next((w for w in candidates if w.title == title_substring),
-                    candidates[0] if candidates else None)
+    def find_wegame(self) -> BoundWindow | None:
+        matches = [w for w in self._window_candidates(title="WeGame", class_name="CefTopWindow")
+                   if w.title == "WeGame" and w.process_name.lower() == "browser.exe"]
+        return matches[0] if len(matches) == 1 else None
+
+    def find_resource_manager(self) -> BoundWindow | None:
+        matches = [w for w in self._window_candidates(title="资源包管理", class_name="TWINCONTROL")
+                   if w.title in ("资源包管理", "游戏资源包管理", "资源包管理器", "游戏资源包管理器")
+                   and w.process_name.lower() == "wegame.exe"]
+        if len(matches) > 1:
+            raise RuntimeError("发现多个 WeGame 资源包管理器，请只保留目标窗口。")
+        return matches[0] if matches else None
 
 
     def activate(self, bound_window: BoundWindow) -> BoundWindow:
