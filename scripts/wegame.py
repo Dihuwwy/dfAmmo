@@ -115,7 +115,7 @@ class WeGame:
                 continue
             if time.monotonic() >= deadline:
                 raise TimeoutError(f"{label}超时，请确认 WeGame 已打开三角洲行动详情页且权限一致。")
-            self.control.wait(0.3)
+            self.control.wait(0.3 if manager else 0.1)
 
     def _invoke(self, node):
         self.control.check()
@@ -175,7 +175,7 @@ class WeGame:
             self.control.check()
             if self.binder.find_resource_manager():
                 return
-            self.control.wait(0.2)
+            self.control.wait(0.1)
         raise TimeoutError("未检测到 WeGame 资源包管理器窗口。")
 
     def delete_map(self, cfg):

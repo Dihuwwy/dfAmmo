@@ -40,6 +40,7 @@ class ElementLocator:
         self._template_cache: dict[str, tuple[tuple[int, int], np.ndarray]] = {}
         self._half_templates: dict[int, tuple[np.ndarray, np.ndarray]] = {}
         self._half_source: tuple[weakref.ref, np.ndarray] | None = None
+        self._locations: dict[Path, tuple[float, float]] = {}
 
     def get_template(self, template_path: str | Path) -> np.ndarray:
         self.control.check()
@@ -54,6 +55,7 @@ class ElementLocator:
                 raise ValueError(f"模板图片无法读取：{template_path}")
             cached = (version, img)
             self._template_cache[key] = cached
+            self._locations.pop(path, None)
         return cached[1]
 
 
@@ -91,11 +93,29 @@ class ElementLocator:
                 matched=False,
             )
 
+        path = Path(template_path)
+        # Only reuse positions on whole-window frames, never on dialog crops.
+        use_cache = not exhaustive and bool(bound_window.handle)
+        previous = self._locations.get(path) if use_cache else None
         if exhaustive:
             max_value, max_location = self._full_match(source, template)
+        elif previous:
+            x = min(source_width - template_width, max(0, round(previous[0] * source_width - template_width / 2)))
+            y = min(source_height - template_height, max(0, round(previous[1] * source_height - template_height / 2)))
+            dx, dy = source_width // 20, source_height // 20
+            left, top = max(0, x - dx), max(0, y - dy)
+            roi = source[top:y + template_height + dy, left:x + template_width + dx]
+            max_value, (rx, ry) = self._full_match(roi, template)
+            max_location = left + rx, top + ry
+            if max_value < max(threshold, 0.90):
+                self.control.check()
+                max_value, max_location = self._best_match(source, template, threshold)
         else:
             max_value, max_location = self._best_match(source, template, threshold)
         self.control.check()
+        if use_cache and max_value >= threshold:
+            self._locations[path] = ((max_location[0] + template_width / 2) / source_width,
+                                     (max_location[1] + template_height / 2) / source_height)
         center_x = bound_window.left + round(max_location[0] + template_width / 2)
         center_y = bound_window.top + round(max_location[1] + template_height / 2)
 

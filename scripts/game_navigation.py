@@ -38,7 +38,7 @@ class NavigationStep:
     action: Literal["click", "press_sequence", "detect"]
     template_name: str = ""
     key_sequence: tuple[tuple[int, int], ...] = ()
-    delay_after: float = 1.2
+    delay_after: float = 0.1
 
 
 NAVIGATION_STEPS = (
@@ -48,14 +48,14 @@ NAVIGATION_STEPS = (
         "进入烽火地带大厅",
         "press_sequence",
         key_sequence=((win32con.VK_SPACE, 2), (win32con.VK_TAB, 1)),
-        delay_after=2.5,
+        delay_after=0.3,
     ),
-    NavigationStep("open_map", "打开地图选择", "click", "df_map_choose.png", delay_after=1.2),
-    NavigationStep("select_map", "选择长弓溪谷", "click", "df_changgong_map_option.png", delay_after=1.2),
-    NavigationStep("start_action", "开始行动", "click", "df_start_manoeuver.png", delay_after=1.5),
-    NavigationStep("confirm_loadout", "确认配装", "click", "df_confirm_loadout.png", delay_after=1.0),
-    NavigationStep("still_continue", "确认继续", "click", "df_still_continue.png", delay_after=1.0),
-    NavigationStep("depart", "点击出发", "click", "df_go.png", delay_after=2.0),
+    NavigationStep("open_map", "打开地图选择", "click", "df_map_choose.png"),
+    NavigationStep("select_map", "选择长弓溪谷", "click", "df_changgong_map_option.png"),
+    NavigationStep("start_action", "开始行动", "click", "df_start_manoeuver.png"),
+    NavigationStep("confirm_loadout", "确认配装", "click", "df_confirm_loadout.png"),
+    NavigationStep("still_continue", "确认继续", "click", "df_still_continue.png"),
+    NavigationStep("depart", "点击出发", "click", "df_go.png", delay_after=0.3),
     NavigationStep("wait_operator", "等待选人界面", "detect", "df_operator_select.png", delay_after=0.0),
 )
 
@@ -107,6 +107,7 @@ class GameNavigator:
         self.finished = True
         self.is_paused = False
         self._last_resync_check = 0.0
+        self._depart_retry_at = 0.0
         self.last_confidence = 0.0
         self.best_confidence = 0.0
         self.auto_align = True
@@ -425,6 +426,8 @@ class GameNavigator:
             self.best_confidence = max(self.best_confidence, self.last_confidence)
 
             if matched_result is None and step.action == "detect":
+                if now < self._depart_retry_at:
+                    return None
                 # Matchmaking has no fixed length, so this step never times out. Pressing
                 # depart replaces that button with the matchmaking one; if depart is still
                 # (or again) on screen, the click missed or the match was cancelled.
@@ -467,8 +470,9 @@ class GameNavigator:
         # Only activate window when ready to perform an action (click or keypress),
         # so polling doesn't repeatedly steal foreground focus from user
         try:
-            self.bound_window = self.window_binder.activate(self.bound_window)
-            self.control.wait(0.15)
+            if not self.clicker.foreground_belongs_to(self.bound_window.handle):
+                self.bound_window = self.window_binder.activate(self.bound_window)
+                self.control.wait(0.15)
         except ControlInterrupted:
             raise
         except Exception as exc:
@@ -533,7 +537,13 @@ class GameNavigator:
 
         completed_key = step.key
         self.step_index += 1
-        self.next_action_at = time.monotonic() + step.delay_after
+        sent_at = time.monotonic()
+        if completed_key == "enter_lobby":
+            # During the transition the action button can appear before the map card.
+            self._last_resync_check = sent_at
+        if completed_key == "depart":
+            self._depart_retry_at = sent_at + 2.0
+        self.next_action_at = sent_at + step.delay_after
         self.deadline = self.next_action_at + self.step_timeout_seconds
         matched_confidence = self.last_confidence
         self.last_confidence = 0.0

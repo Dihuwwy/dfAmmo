@@ -624,7 +624,16 @@ class ActionsMixin:
         yield from self._advance_game_navigation_result(event)
 
     def _advance_game_navigation_result(self, event):
-        cur_step_idx = self.workflow.game_navigator.step_index
+        navigator = self.workflow.game_navigator
+        step = navigator.current_step
+        interval = self.config.navigation_poll_interval_ms
+        if not navigator.bound_window or (step and step.key == "select_mode"):
+            interval = max(interval, 500)
+        elif step and step.action == "detect":
+            interval = max(interval, 300)
+        if self.navigation_timer.interval() != interval:
+            self.navigation_timer.setInterval(interval)
+        cur_step_idx = navigator.step_index
         self.update_nav_substep_pills(cur_step_idx)
         if event is None:
             return

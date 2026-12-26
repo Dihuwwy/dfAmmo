@@ -140,7 +140,7 @@ def _wait_for_game_ui(workflow, template_paths, threshold, timeout):
                         return window, result.position, path.name
         except TRANSIENT_ERRORS as exc:
             last_error = str(exc)
-        workflow.control.wait(min(0.7, max(0, deadline - time.monotonic())))
+        workflow.control.wait(min(0.15, max(0, deadline - time.monotonic())))
     raise TimeoutError(
         f"第四阶段等待界面超时（{timeout:g}秒，{', '.join(p.name for p in paths)}）；"
         f"最高相似度={best_confidence:.3f}。未继续后续操作。{last_error}"
@@ -222,7 +222,7 @@ def request_map_redownload(workflow, directory, choice_name, panel_name, thresho
     for index, (paths, label) in enumerate(steps):
         following = [panel, choice] if index == 0 else [panel]
         workflow.progress.run(f"map_{index}", lambda: choose(paths, label, following))
-        workflow.control.wait(0.5)
+        workflow.control.wait(0.1)
     workflow.progress.run("download", lambda: _click_map_download(
         workflow, panel, threshold, timeout))
     workflow.control.wait(0.5)

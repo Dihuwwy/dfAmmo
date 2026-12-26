@@ -57,9 +57,9 @@ class AppConfig:
         "DeltaForceClient-Win64-Shipping.exe",
         "DeltaForceClient.exe",
     )
-    game_process_poll_interval_ms: int = 1000
+    game_process_poll_interval_ms: int = 300
     game_process_timeout_seconds: int = 120
-    navigation_poll_interval_ms: int = 700
+    navigation_poll_interval_ms: int = 120
     navigation_step_timeout_seconds: int = 60
     game_window_timeout_seconds: int = 90
     game_install_dir: str = ""
@@ -138,6 +138,10 @@ class AppConfig:
                 "map_id": ("changgong", "az3"),
                 "full_auto_safebox_size": ("default", "4", "6", "9"),
             }
+            # Older config files include the previous defaults even when untouched.
+            for key, old in (("navigation_poll_interval_ms", 700), ("game_process_poll_interval_ms", 1000)):
+                if data.get(key) == old:
+                    del data[key]
             settings = {}
             for key, value in data.items():
                 if key not in cls.__dataclass_fields__ or key == "save_error":
