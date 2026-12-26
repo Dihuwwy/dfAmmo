@@ -530,14 +530,18 @@ class Workflow:
             raise RuntimeError("未找到 WeGame 资源包管理器，请先打开管理器。")
         manager_handle = manager.handle
 
-        if "bin" not in self.progress.completed:
-            dialog = self.locator.match_on_screen(TEMPLATE_DIR / confirm_template_name, threshold,
-                                                  exhaustive=True)
-            if dialog.matched:
-                self.progress.completed["bin"] = dialog.position
-        if "bin" in self.progress.completed:
+        if "confirm" in self.progress.completed:
             return self._finish_resource_delete(confirm_template_name, threshold, confirm_timeout, guard, manager_handle)
 
+        # A generic dialog cannot identify the map after an interruption.
+        self.progress.completed.pop("bin", None)
+        def guard_bin():
+            guard()
+            if self.locator.match_on_screen(TEMPLATE_DIR / confirm_template_name, threshold,
+                                            exhaustive=True).matched:
+                raise RuntimeError("已有删除弹窗，无法确认目标地图。请手动取消弹窗后重试。")
+
+        guard_bin()
         deadline = time.monotonic() + timeout
         best_confidence = 0.0
         last_scroll_at = 0.0
@@ -563,7 +567,7 @@ class Workflow:
                 try:
                     click_pos = self.progress.run("bin", lambda: self.click_card_bin(
                         settled.position, bin_path, threshold, timeout=min(1.5, max(0, deadline - time.monotonic())),
-                        before_click=guard, window_handle=manager_handle))
+                        before_click=guard_bin, window_handle=manager_handle))
                 except TimeoutError:
                     self.report_progress("卡片已匹配但垃圾桶尚未显示，继续向下滚动一格后重新定位。")
                     self._scroll_active_window_down(1, manager_handle)
