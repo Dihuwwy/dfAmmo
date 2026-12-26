@@ -567,6 +567,7 @@ ApplicationWindow {
                             AppButton {
                                 glyph: ""
                                 text: "重置状态"
+                                enabled: !ui.controlsLocked && (!ui.stopEnabled || ui.paused)
                                 tip: "重置所有步骤状态为待命"
                                 onClicked: backend.resetStates()
                             }

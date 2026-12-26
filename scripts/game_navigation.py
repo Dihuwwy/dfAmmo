@@ -178,6 +178,12 @@ class GameNavigator:
         self.finished = True
         self.is_paused = False
 
+    def reset(self) -> None:
+        self.cancel()
+        self.process_id = None
+        self.bound_window = None
+        self.step_index = 0
+
     def pause(self) -> NavigationEvent:
         self.is_paused = True
         step_name = (

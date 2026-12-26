@@ -276,7 +276,16 @@ class MainController(ActionsMixin, UpdateMixin, QObject):
 
     @Slot()
     def resetStates(self) -> None:
+        if self.task_runner.busy or self.navigation_timer.isActive() or self.game_process_timer.isActive():
+            self.write_log("任务正在执行，请先停止再重置。")
+            return
+        self.workflow.game_navigator.reset()
+        self.workflow.progress.reset()
+        self.workflow.control.paused.clear()
+        self._continue_after_navigation = False
+        self._set_pause_button_state(False)
         self.reset_all_step_states()
+        self._on_worker_busy_changed(False)
 
     @Slot(int)
     def jumpToStep(self, index: int) -> None:
