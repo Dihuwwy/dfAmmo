@@ -278,10 +278,6 @@ class MainController(ActionsMixin, UpdateMixin, QObject):
         self.emergency_stop()
 
     @Slot()
-    def takeoverNavigation(self) -> None:
-        self._dbg_takeover_navigation()
-
-    @Slot()
     def resetStates(self) -> None:
         if self.task_runner.busy or self.navigation_timer.isActive() or self.game_process_timer.isActive():
             self.write_log("任务正在执行，请先停止再重置。")

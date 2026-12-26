@@ -8,6 +8,7 @@ T.Button {
 
     required property string stepState
     required property int ordinal
+    opacity: stepState === "skipped" ? 0.6 : 1
     property string tip: ""
     property string actionLabel: ""
     readonly property bool highlightedStep: stepState === "running" || stepState === "current"

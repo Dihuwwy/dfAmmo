@@ -64,8 +64,8 @@ NAVIGATION_STEPS = (
 RESYNC_ORDER = ("wait_operator", "depart", "still_continue", "confirm_loadout",
                 "start_action", "select_map", "open_map", "select_mode")
 # Before the lobby, the map card is checked ahead of the loading screen.
-RESYNC_ORDER_EARLY = ("wait_operator", "depart", "still_continue", "confirm_loadout",
-                      "select_map", "open_map", "start_action", "select_mode")
+RESYNC_ORDER_EARLY = ("wait_operator", "still_continue", "confirm_loadout",
+                      "select_map", "open_map", "depart", "start_action", "select_mode")
 
 
 def step_by_key(key: str, steps=NAVIGATION_STEPS) -> NavigationStep:
@@ -259,8 +259,6 @@ class GameNavigator:
             candidate_tmpl_names = [cand_step.template_name]
             if key == "select_mode":
                 candidate_tmpl_names.extend(["df_change_mode.png", "df_mode_init.png"])
-            elif key == "depart":
-                candidate_tmpl_names.append(self.selected_map_template)
 
             match_res = None
             for tname in candidate_tmpl_names:
@@ -276,12 +274,14 @@ class GameNavigator:
                     break
 
             if match_res is not None:
-                if key == "start_action" and self.step_index <= 2:
+                if key in ("start_action", "depart") and self.step_index <= 2:
+                    card = self.template_dir / self.selected_map_template
+                    if card.is_file() and self.locator.matches_map_card(source, card, max(self.threshold, 0.90)):
+                        return self._align_to_step(idx, match_res.position.confidence)
                     self.is_paused = True
                     return NavigationEvent(
                         NavigationStatus.PAUSED,
-                        f"已识别到烽火大厅，但地图入口未匹配。请采集已选地图卡片为 {self.selected_map_template}，"
-                        "或手动打开地图选择后继续；未发送 ESC 或 Tab。",
+                        "未能确认当前地图与目标一致。请手动打开地图选择后继续。",
                     )
                 return self._align_to_step(idx, match_res.position.confidence)
 
@@ -393,16 +393,6 @@ class GameNavigator:
                 source = self.locator.grab_window_bgr(self.bound_window)
             except OSError as exc:
                 return self._wait_or_fail(f"步骤“{step.name}”截图失败：{exc}")
-            if step.key == "open_map":
-                # The selected-map template includes the loadout/departure controls.
-                selected_path = self.template_dir / self.selected_map_template
-                if selected_path.exists():
-                    selected = self.locator.match_in_source(
-                        source, selected_path, self.bound_window, max(self.threshold, 0.90)
-                    )
-                    if selected.matched:
-                        return self._align_to_step(self.step_index_of("depart"),
-                                                   selected.position.confidence)
             for cand_name in candidate_names:
                 self.control.check()
                 tmpl_path = self.template_dir / cand_name

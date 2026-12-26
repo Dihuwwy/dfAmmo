@@ -546,13 +546,6 @@ ApplicationWindow {
                         onChosen: (value) => backend.setExecutionMode(value)
                     }
                     AppButton {
-                        kind: "soft"
-                        glyph: ""
-                        text: "接管游戏"
-                        tip: "从当前游戏画面继续，跳过启动步骤"
-                        onClicked: backend.takeoverNavigation()
-                    }
-                    AppButton {
                         kind: "ghost"
                         glyph: ""
                         text: "重置进度"

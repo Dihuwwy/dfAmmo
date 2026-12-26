@@ -44,7 +44,7 @@ class ActionsMixin:
         """Create the visible steps for the configured map."""
         map_name = self.config.map_name
         steps = {
-            "nav_game": ("接管游戏", "从当前游戏画面继续"),
+            "nav_game": ("进图准备", "从当前游戏画面继续"),
             "rename_pak": ("屏蔽 Pak", ""),
             "open_paks": ("打开文件夹", "打开游戏的 Paks 文件夹"),
             "wait_wegame": ("等待就绪", "等待 WeGame 显示启动按钮"),
@@ -275,7 +275,7 @@ class ActionsMixin:
         elif step == "next_round":
             yield from self.start_card_mail.__wrapped__(self, resume=False, next_round=True)
         elif step == "nav_game":
-            yield from self._dbg_takeover_navigation.__wrapped__(self)
+            yield from self._resume_in_game()
         elif step == "exit_game":
             yield from self._finish_navigation()
         elif step == "rename_pak":
@@ -1013,8 +1013,7 @@ class ActionsMixin:
             return False
         return True
 
-    @background_action
-    def _dbg_takeover_navigation(self):
+    def _resume_in_game(self):
         """Resume game navigation and auto-align with the current game screen."""
         self.workflow.control.paused.clear()
         if not (yield from self._require_pak_targets()):
@@ -1026,16 +1025,9 @@ class ActionsMixin:
             return
 
         self._continue_after_navigation = self.is_continuous_mode
-        self.set_step_state("nav_game", "running")
         self.write_log(
             f"检测到游戏进程 {game_process.name} | pid={game_process.process_id}，正在识别当前画面…"
         )
-        if self.is_continuous_mode:
-            self.write_log("连续模式，导航结束后继续下一阶段。")
-        elif self.execution_mode == "stage":
-            self.write_log("阶段模式，退出游戏后停止。")
-        else:
-            self.write_log("单步模式，每步结束后暂停。")
         navigator = self.workflow.game_navigator
         initial_step = navigator.step_index if navigator.process_id == game_process.process_id else 0
         yield from self._begin_navigation(game_process, initial_step)

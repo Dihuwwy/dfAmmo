@@ -189,6 +189,15 @@ class ElementLocator:
         return self.match_in_source(source, template_path, bound_window, threshold,
                                     exhaustive=exhaustive)
 
+    def matches_map_card(self, source, template_path, threshold):
+        # Some captures include the changing loadout/departure buttons at the bottom.
+        template = self.get_template(template_path)
+        card = template[:template.shape[0] * 3 // 4]
+        if card.shape[0] > source.shape[0] or card.shape[1] > source.shape[1]:
+            return False
+        score, _ = self._full_match(source, card)
+        return score >= threshold
+
     def find_fill_teammates(self, source, bound_window, template_path):
         """Find the label from its text strokes, then read the box from its own pixels.
 
