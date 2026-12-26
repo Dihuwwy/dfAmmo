@@ -20,6 +20,7 @@ Rectangle {
 
     implicitHeight: Theme.controlHeight
     implicitWidth: options.length * segmentWidth + 6
+    readonly property real cellWidth: (width - 6) / options.length
     radius: Theme.radius
     color: Theme.fill
     opacity: enabled ? 1 : 0.55
@@ -38,9 +39,9 @@ Rectangle {
 
     Rectangle {
         visible: root.currentIndex >= 0
-        x: 3 + root.currentIndex * root.segmentWidth
+        x: 3 + root.currentIndex * root.cellWidth
         y: 3
-        width: root.segmentWidth
+        width: root.cellWidth
         height: root.height - 6
         radius: Theme.radius - 3
         color: Theme.primary
@@ -55,7 +56,7 @@ Rectangle {
             model: root.options
 
             Item {
-                width: root.segmentWidth
+                width: root.cellWidth
                 height: root.height - 6
 
                 Text {

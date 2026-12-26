@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import QtQuick.Shapes
 import QtQuick.Templates as T
 import DfUi
 
@@ -122,6 +123,33 @@ ApplicationWindow {
 
     property bool logsOnly: false
 
+    component AppMark: Rectangle {
+        radius: width * 0.28
+        color: Theme.primary
+        Shape {
+            width: 40
+            height: 40
+            anchors.centerIn: parent
+            scale: parent.width / 40
+            preferredRendererType: Shape.CurveRenderer
+            ShapePath {
+                strokeWidth: -1
+                fillColor: "#FFFFFF"
+                PathSvg { path: "M20 5 L29 20 L24 20 L20 13 L16 20 L11 20 Z" }
+            }
+            ShapePath {
+                strokeWidth: -1
+                fillColor: "#A8CEFF"
+                PathSvg { path: "M7 19 L16 25 L7 31 Z M33 19 L33 31 L24 25 Z" }
+            }
+            ShapePath {
+                strokeWidth: -1
+                fillColor: "#FFFFFF"
+                PathSvg { path: "M8 32 L17.5 26 L20 27.6 L22.5 26 L32 32 Z M12 22 L28 22 L20 25.8 Z" }
+            }
+        }
+    }
+
     component RailAction: T.Button {
         id: railButton
         required property string symbol
@@ -168,13 +196,11 @@ ApplicationWindow {
         anchors.bottomMargin: 12
         width: 84
         spacing: 4
-        Image {
+        AppMark {
             Layout.alignment: Qt.AlignHCenter
-            Layout.preferredWidth: 34
-            Layout.preferredHeight: 34
+            Layout.preferredWidth: 36
+            Layout.preferredHeight: 36
             Layout.bottomMargin: 14
-            source: ui.iconUrl
-            sourceSize: Qt.size(72, 72)
         }
         RailAction { text: "概览"; symbol: "\uE80F"; selected: !window.logsOnly; onClicked: window.logsOnly = false }
         RailAction { text: "日志"; symbol: "\uE9D5"; selected: window.logsOnly; onClicked: window.logsOnly = true }
@@ -200,7 +226,7 @@ ApplicationWindow {
                 Glyph { code: option.symbol; color: Theme.primary; font.pixelSize: 16 }
                 SectionTitle { text: option.label }
             }
-            RowLayout { id: optionRow; Layout.preferredHeight: 34; spacing: 6 }
+            RowLayout { id: optionRow; Layout.fillWidth: true; Layout.preferredHeight: 34; spacing: 6 }
         }
     }
 
@@ -263,6 +289,7 @@ ApplicationWindow {
                 symbol: "\uE9D9"
                 Layout.preferredWidth: 284
                 Segmented {
+                    Layout.fillWidth: true
                     options: [{ label: "半自动", value: "semi_auto" }, { label: "全自动·开发中", value: "full_auto" }]
                     segmentWidth: 96
                     tip: "全自动模式目前只执行到第四阶段的地图恢复请求。"
@@ -282,6 +309,7 @@ ApplicationWindow {
                 symbol: "\uE707"
                 Layout.preferredWidth: 218
                 Segmented {
+                    Layout.fillWidth: true
                     enabled: ui.mapEnabled
                     segmentWidth: 78
                     options: [{ label: "长弓溪谷", value: "changgong" }, { label: "AZ3", value: "az3" }]
@@ -294,9 +322,37 @@ ApplicationWindow {
                 label: "匹配选项"
                 symbol: "\uE716"
                 Layout.preferredWidth: 174
-                Check {
+                T.Switch {
+                    id: fillToggle
+                    Layout.fillWidth: true
+                    implicitHeight: 34
+                    implicitWidth: implicitContentWidth + 48
                     text: "检查补齐队友"
-                    tip: "行动前检查补齐队友，未勾选时自动开启"
+                    hoverEnabled: true
+                    contentItem: Text {
+                        text: fillToggle.text
+                        color: fillToggle.enabled ? Theme.textSecondary : Theme.textDisabled
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                    indicator: Rectangle {
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 38
+                        height: 22
+                        radius: 11
+                        opacity: fillToggle.enabled ? 1 : 0.5
+                        color: fillToggle.checked ? Theme.primary : "#CBD5E1"
+                        Rectangle {
+                            x: 3 + fillToggle.visualPosition * 16
+                            y: 3
+                            width: 16
+                            height: 16
+                            radius: 8
+                            color: "white"
+                            Behavior on x { NumberAnimation { duration: Theme.fast } }
+                        }
+                    }
+                    Tip { visible: fillToggle.hovered; text: "行动前检查补齐队友，未勾选时自动开启" }
                     checked: ui.fillTeammates
                     onToggled: {
                         backend.setFillTeammates(checked)
@@ -721,11 +777,9 @@ ApplicationWindow {
                 Layout.fillHeight: false
                 spacing: 12
 
-                Image {
+                AppMark {
                     Layout.preferredWidth: 48
                     Layout.preferredHeight: 48
-                    source: ui.iconUrl
-                    sourceSize: Qt.size(96, 96)
                 }
                 ColumnLayout {
                     Layout.fillWidth: false

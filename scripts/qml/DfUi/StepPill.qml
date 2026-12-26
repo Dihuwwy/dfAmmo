@@ -22,14 +22,18 @@ T.Button {
     leftPadding: compact ? 4 : 8
     rightPadding: leftPadding
     hoverEnabled: true
+    HoverHandler { cursorShape: Qt.PointingHandCursor }
     font.pixelSize: 13
 
     background: Rectangle {
         radius: 8
-        color: control.failed ? Theme.dangerSoft
-             : control.down ? Theme.primarySoftHover
-             : control.active || control.hovered || control.activeFocus ? Theme.primarySoft
-             : "transparent"
+        color: control.down ? Theme.primarySoftHover
+             : control.failed ? Theme.dangerSoft
+             : control.active ? Theme.primarySoftHover
+             : control.hovered || control.activeFocus ? Theme.primarySoft
+             : control.done ? Theme.successSoft : "#F3F6FA"
+        border.color: control.active || control.activeFocus ? Theme.primary
+                    : control.hovered ? "#A4C2F4" : "transparent"
         Behavior on color { ColorAnimation { duration: Theme.fast } }
     }
 
