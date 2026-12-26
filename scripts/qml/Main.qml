@@ -10,6 +10,9 @@ ApplicationWindow {
     id: window
 
     readonly property bool semiAuto: ui.operationMode === "semi_auto"
+    property int expandedStage: 0
+    property int lastRunningStage: 0
+    onSemiAutoChanged: if (semiAuto && expandedStage > 4) expandedStage = 0
 
     title: ui.windowTitle
     width: 1000
@@ -37,63 +40,116 @@ ApplicationWindow {
         required property int number
         required property string title
         property var stepIds: []
-        readonly property string stateName: ui.stages[number - 1]
-        readonly property bool last: number === (window.semiAuto ? 4 : 6)
-        Layout.fillWidth: true
-        Layout.fillHeight: true
-        implicitHeight: steps.implicitHeight + 26
-        readonly property real midY: Math.round((height - steps.implicitHeight) / 2) + 17
-
-        Rectangle {
-            x: 13
-            y: stage.number === 1 ? stage.midY : 0
-            width: 2
-            height: (stage.last ? stage.midY : stage.height) - y
-            color: Theme.line
+        readonly property bool expanded: window.expandedStage === number
+        readonly property var entries: number === 1 ? ui.navSteps : stepIds.map(key => ui.steps[key])
+        readonly property int total: entries.filter(item => item.state !== "skipped").length
+        readonly property int done: entries.filter(item => item.state === "success").length
+        readonly property var current: entries.find(item => item.state === "running")
+        readonly property var failure: entries.find(item => item.state === "failed")
+        readonly property string status: {
+            const result = number === 1 ? ui.steps.nav_game.state
+                         : current ? "running" : failure ? "failed"
+                         : total && done === total ? "success" : "idle"
+            return result === "running" && (ui.paused || !ui.stopEnabled) ? "current" : result
         }
-        Rectangle {
-            y: stage.midY - 14
-            width: 28
-            height: 28
-            radius: 14
-            color: ({ running: Theme.primary, success: Theme.successSoft,
-                      failed: Theme.dangerSoft })[stage.stateName] || Theme.fill
-            Text {
-                anchors.centerIn: parent
-                text: stage.stateName === "success" ? "✓" : stage.stateName === "failed" ? "!" : stage.number
-                color: ({ running: Theme.onPrimary, success: Theme.success,
-                          failed: Theme.danger })[stage.stateName] || Theme.textMuted
-                font.weight: Font.DemiBold
+        onStatusChanged: {
+            if ((status === "running" && window.lastRunningStage !== number) || status === "failed") {
+                window.lastRunningStage = number
+                window.expandedStage = number
             }
         }
-        Text {
-            x: 39
-            y: stage.midY - 17
-            height: 34
-            verticalAlignment: Text.AlignVCenter
-            text: stage.title
-            color: stage.stateName === "running" ? Theme.primary : Theme.text
-            font.weight: Font.DemiBold
+        onExpandedChanged: {
+            if (expanded) Qt.callLater(() => {
+                const view = stepperScroll.contentItem
+                if (stage.y < view.contentY)
+                    view.contentY = stage.y
+                else if (stage.y + stage.height > view.contentY + view.height)
+                    view.contentY = stage.y + stage.height - view.height
+            })
         }
-        Flow {
+        Layout.fillWidth: true
+        implicitHeight: header.height + (expanded ? steps.implicitHeight + 10 : 0)
+
+        T.Button {
+            id: header
+            width: stage.width
+            height: stepper.rowHeight
+            leftPadding: 10
+            rightPadding: 14
+            hoverEnabled: true
+            text: stage.title
+            onClicked: window.expandedStage = stage.expanded ? 0 : stage.number
+            background: Rectangle {
+                radius: Theme.radius
+                color: header.down ? Theme.fillPressed
+                     : header.hovered || header.visualFocus ? Theme.stepFill : "transparent"
+            }
+            contentItem: RowLayout {
+                spacing: 12
+                ProgressMark { status: stage.status }
+                Text {
+                    text: stage.title
+                    font.pixelSize: 14
+                    font.weight: Font.DemiBold
+                    color: stage.status === "running" ? Theme.primary : Theme.text
+                }
+                Text {
+                    Layout.fillWidth: true
+                    text: stage.current ? stage.current.text : stage.failure ? stage.failure.text : ""
+                    color: stage.status === "failed" ? Theme.danger : Theme.textMuted
+                    elide: Text.ElideRight
+                }
+                Text {
+                    text: stage.done + " / " + stage.total
+                    color: Theme.textMuted
+                    font.pixelSize: 12
+                }
+                Glyph {
+                    code: "\uE76C"
+                    font.pixelSize: 12
+                    color: Theme.textMuted
+                    rotation: stage.expanded ? 90 : 0
+                    Behavior on rotation { NumberAnimation { duration: Theme.fast } }
+                }
+            }
+        }
+
+        Grid {
             id: steps
-            x: 132
-            y: stage.midY - 17
-            width: parent.width - x
-            spacing: 8
+            visible: stage.expanded
+            x: 32
+            y: header.height
+            width: stage.width - x - 10
+            columns: stage.entries.length > 4 ? 3 : 2
+            columnSpacing: 10
             Repeater {
-                model: stage.number === 1 ? ui.navPills.length : stage.stepIds
-                StepPill {
-                    readonly property string stepKey: stage.number === 1 ? "" : modelData
-                    readonly property var info: stepKey ? ui.steps[stepKey] : ui.navPills[index]
-                    text: info.text
-                    tip: info.tooltip
-                    stepState: info.state
-                    stepNumber: stage.number === 2 ? 0 : index + 1
-                    compact: stage.number === 1 && steps.width < 670
+                model: stage.entries.length
+                StepEntry {
+                    required property int index
+                    readonly property string stepKey: stage.number === 1 ? "" : stage.stepIds[index]
+                    readonly property var info: stage.entries[index]
+                    width: Math.floor((steps.width + steps.columnSpacing) / steps.columns) - steps.columnSpacing
+                    text: stepKey === "rename_pak" && info.state === "success" ? "屏蔽 Pak" : info.text
+                    actionLabel: info.text !== text ? info.text : ""
+                    tip: info.tooltip || ""
+                    stepState: info.state === "running" ? stage.status : info.state
                     onClicked: stepKey ? backend.runStep(stepKey) : backend.jumpToStep(index)
                 }
             }
+            AppButton {
+                visible: stage.number === 2
+                kind: "ghost"
+                glyph: "\uE8B7"
+                text: ui.steps.open_paks.text
+                tip: ui.steps.open_paks.tooltip
+                onClicked: backend.runStep("open_paks")
+            }
+        }
+        Rectangle {
+            visible: stage.number > 1
+            width: parent.width
+            height: 1
+            color: Theme.line
         }
     }
 
@@ -205,23 +261,57 @@ ApplicationWindow {
         RailAction { text: "关于"; symbol: "\uE946"; onClicked: aboutDialog.open() }
     }
 
-    component OptionGroup: Item {
+    component OptionPicker: ComboBox {
         id: option
         required property string label
         required property string symbol
-        default property alias controls: optionRow.data
+        property string tip: ""
         Layout.fillWidth: true
-        implicitHeight: 72
-        ColumnLayout {
-            anchors.fill: parent
-            spacing: 10
-            RowLayout {
-                spacing: 8
-                Glyph { code: option.symbol; color: Theme.textMuted; font.pixelSize: 16 }
-                SectionTitle { text: option.label }
-            }
-            RowLayout { id: optionRow; Layout.fillWidth: true; Layout.preferredHeight: 34; spacing: 6 }
+        implicitHeight: 38
+        leftPadding: 10
+        rightPadding: 30
+        hoverEnabled: true
+        textRole: "label"
+        valueRole: "value"
+        palette.window: Theme.card
+        palette.base: Theme.card
+        palette.text: Theme.text
+        palette.windowText: Theme.text
+        palette.buttonText: Theme.text
+        palette.highlight: Theme.primarySoft
+        palette.highlightedText: Theme.primary
+        palette.mid: Theme.line
+        background: Rectangle {
+            radius: Theme.radius
+            color: option.down || option.hovered || option.visualFocus ? Theme.fill : "transparent"
         }
+        contentItem: RowLayout {
+            spacing: 8
+            Glyph { code: option.symbol; color: Theme.textMuted; font.pixelSize: 16 }
+            Text { text: option.label; color: Theme.textMuted }
+            Text {
+                Layout.fillWidth: true
+                horizontalAlignment: Text.AlignRight
+                text: option.displayText
+                color: option.enabled ? Theme.text : Theme.textMuted
+                font.weight: Font.DemiBold
+                elide: Text.ElideRight
+            }
+        }
+        indicator: Glyph {
+            x: option.width - width - 10
+            anchors.verticalCenter: parent.verticalCenter
+            code: "\uE70D"
+            font.pixelSize: 11
+            color: Theme.textMuted
+        }
+        Tip { visible: option.tip !== "" && option.hovered && !option.down; text: option.tip }
+    }
+
+    component Divider: Rectangle {
+        implicitWidth: 1
+        implicitHeight: 20
+        color: Theme.line
     }
 
     Rectangle {
@@ -294,51 +384,48 @@ ApplicationWindow {
             visible: !window.logsOnly
             enabled: !ui.controlsLocked
             Layout.fillWidth: true
-            spacing: window.gutter
-            OptionGroup {
+            spacing: 12
+            OptionPicker {
                 label: "运行模式"
                 symbol: "\uE9D9"
-                Layout.preferredWidth: 284
-                Segmented {
-                    Layout.fillWidth: true
-                    options: [{ label: "半自动", value: "semi_auto" }, { label: "全自动（开发中）", value: "full_auto" }]
-                    segmentWidth: 104
-                    tip: "目前只支持到恢复地图这一步。"
-                    value: ui.operationMode
-                    onChosen: (value) => backend.setOperationMode(value)
-                }
-                AppButton {
-                    visible: !window.semiAuto
-                    kind: "soft"
-                    glyph: ""
-                    tip: "全自动设置"
-                    onClicked: fullAutoSheet.open()
-                }
+                Layout.preferredWidth: 246
+                model: [{ label: "半自动", value: "semi_auto" }, { label: "全自动（开发中）", value: "full_auto" }]
+                currentIndex: window.semiAuto ? 0 : 1
+                tip: "全自动目前只支持到恢复地图这一步。"
+                onActivated: backend.setOperationMode(currentValue)
             }
-            OptionGroup {
+            AppButton {
+                visible: !window.semiAuto
+                kind: "ghost"
+                glyph: "\uE713"
+                tip: "全自动设置"
+                onClicked: fullAutoSheet.open()
+            }
+            Divider {}
+            OptionPicker {
                 label: "目标地图"
                 symbol: "\uE707"
-                Layout.preferredWidth: 218
-                Segmented {
-                    Layout.fillWidth: true
-                    enabled: ui.mapEnabled
-                    segmentWidth: 78
-                    options: [{ label: "长弓溪谷", value: "changgong" }, { label: "AZ3", value: "az3" }]
-                    value: ui.mapId
-                    tip: ui.mapEnabled ? "" : "切换地图前，请先停止任务并重置进度"
-                    onChosen: (value) => backend.setMapId(value)
-                }
+                Layout.preferredWidth: 206
+                enabled: ui.mapEnabled
+                model: [{ label: "长弓溪谷", value: "changgong" }, { label: "AZ3", value: "az3" }]
+                currentIndex: ui.mapId === "az3" ? 1 : 0
+                tip: ui.mapEnabled ? "" : "切换地图前，请先停止任务并重置进度"
+                onActivated: backend.setMapId(currentValue)
             }
-            OptionGroup {
-                label: "组队"
-                symbol: "\uE716"
-                Layout.preferredWidth: 174
+            Divider {}
+            RowLayout {
+                Layout.preferredWidth: 172
+                Layout.fillWidth: true
+                Layout.leftMargin: 10
+                Layout.rightMargin: 10
+                spacing: 8
+                Glyph { code: "\uE716"; color: Theme.textMuted; font.pixelSize: 16 }
                 T.Switch {
                     id: fillToggle
                     Layout.fillWidth: true
                     implicitHeight: 34
                     implicitWidth: implicitContentWidth + 48
-                    text: "自动补齐队友"
+                    text: "检查补齐队友"
                     hoverEnabled: true
                     contentItem: Text {
                         text: fillToggle.text
@@ -363,7 +450,7 @@ ApplicationWindow {
                             Behavior on x { NumberAnimation { duration: Theme.fast } }
                         }
                     }
-                    Tip { visible: fillToggle.hovered; text: "行动前自动补齐队友，未勾选时自动开启" }
+                    Tip { visible: fillToggle.hovered; text: "出发前检查并勾选补齐队友。关闭后保留游戏内的选择。" }
                     checked: ui.fillTeammates
                     onToggled: {
                         backend.setFillTeammates(checked)
@@ -427,82 +514,84 @@ ApplicationWindow {
             Layout.fillHeight: true
             currentIndex: window.logsOnly ? 1 : 0
 
-            ScrollView {
-                id: stepperScroll
+            ColumnLayout {
                 Layout.minimumHeight: 0
-                contentWidth: availableWidth
-                contentHeight: stepperCard.implicitHeight
-                clip: true
+                enabled: !ui.controlsLocked
+                spacing: 0
 
-                Card {
-                    id: stepperCard
-                    width: stepperScroll.availableWidth
-                    height: Math.max(implicitHeight, stepperScroll.availableHeight)
-                    implicitHeight: stepper.implicitHeight + 12
-                    enabled: !ui.controlsLocked
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: false
+                    Layout.bottomMargin: 8
+                    spacing: 8
+
+                    SectionTitle { text: "执行流程"; font.pixelSize: 17 }
+                    Rectangle {
+                        visible: !window.semiAuto
+                        implicitHeight: 24
+                        implicitWidth: roundBadgeText.implicitWidth + 16
+                        radius: Theme.radius
+                        color: Theme.primarySoft
+
+                        Text {
+                            id: roundBadgeText
+                            anchors.centerIn: parent
+                            text: ui.fullAutoRoundText
+                            color: Theme.primary
+                            font.pixelSize: 12
+                            font.weight: Font.DemiBold
+                        }
+                    }
+                    Item { Layout.fillWidth: true }
+                    Segmented {
+                        segmentWidth: 54
+                        options: [{ label: "单步", value: "step" }, { label: "阶段", value: "stage" },
+                                  { label: "连续", value: "continuous" }]
+                        value: ui.executionMode
+                        tip: "单步只跑一步，阶段跑完当前阶段，连续一直跑到任务结束。"
+                        onChosen: (value) => backend.setExecutionMode(value)
+                    }
+                    AppButton {
+                        kind: "soft"
+                        glyph: ""
+                        text: "接管游戏"
+                        tip: "从当前游戏画面继续，跳过启动步骤"
+                        onClicked: backend.takeoverNavigation()
+                    }
+                    AppButton {
+                        kind: "ghost"
+                        glyph: ""
+                        text: "重置进度"
+                        enabled: !ui.controlsLocked && (!ui.stopEnabled || ui.paused)
+                        tip: "清除当前进度，从头开始"
+                        onClicked: {
+                            window.expandedStage = 0
+                            window.lastRunningStage = 0
+                            backend.resetStates()
+                        }
+                    }
+                }
+
+                Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.line }
+                ScrollView {
+                    id: stepperScroll
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    Layout.minimumHeight: 0
+                    contentWidth: availableWidth
+                    contentHeight: stepper.implicitHeight
+                    clip: true
 
                     ColumnLayout {
                         id: stepper
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.top: parent.top
-                        anchors.bottom: parent.bottom
-                        anchors.bottomMargin: 6
-                        anchors.topMargin: 6
+                        width: stepperScroll.availableWidth
                         spacing: 0
+                        // Leave room for the three rows of navigation steps.
+                        readonly property int rowHeight: Math.max(44, Math.min(66, Math.floor(
+                            (stepperScroll.availableHeight - 3 * 32 - 10) / (window.semiAuto ? 4 : 6))))
 
-                        RowLayout {
-                            Layout.fillWidth: true
-                            Layout.fillHeight: false
-                            Layout.bottomMargin: 8
-                            spacing: 8
-
-                            SectionTitle { text: "任务步骤"; font.pixelSize: 17 }
-                            Rectangle {
-                                visible: !window.semiAuto
-                                implicitHeight: 24
-                                implicitWidth: roundBadgeText.implicitWidth + 16
-                                radius: Theme.radius
-                                color: Theme.primarySoft
-
-                                Text {
-                                    id: roundBadgeText
-                                    anchors.centerIn: parent
-                                    text: ui.fullAutoRoundText
-                                    color: Theme.primary
-                                    font.pixelSize: 12
-                                    font.weight: Font.DemiBold
-                                }
-                            }
-                            Item { Layout.fillWidth: true }
-                            Segmented {
-                                segmentWidth: 54
-                                options: [{ label: "单步", value: "step" }, { label: "阶段", value: "stage" },
-                                          { label: "连续", value: "continuous" }]
-                                value: ui.executionMode
-                                tip: "单步只跑一步，阶段跑完当前阶段，连续一直跑到任务结束。"
-                                onChosen: (value) => backend.setExecutionMode(value)
-                            }
-                            AppButton {
-                                kind: "soft"
-                                glyph: ""
-                                text: "接管游戏"
-                                tip: "从当前游戏画面继续，跳过启动步骤"
-                                onClicked: backend.takeoverNavigation()
-                            }
-                            AppButton {
-                                kind: "ghost"
-                                glyph: ""
-                                text: "重置进度"
-                                enabled: !ui.controlsLocked && (!ui.stopEnabled || ui.paused)
-                                tip: "清除当前进度，从头开始"
-                                onClicked: backend.resetStates()
-                            }
-                        }
-
-                        Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.line }
                         Stage { number: 1; title: "进图准备" }
-                        Stage { number: 2; title: "屏蔽地图"; stepIds: ["rename_pak", "open_paks"] }
+                        Stage { number: 2; title: "屏蔽地图"; stepIds: ["rename_pak"] }
                         Stage {
                             number: 3
                             title: "重启游戏"

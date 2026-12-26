@@ -27,15 +27,6 @@ class ActionsMixin:
     _stage_six_step_ids = ("wait_map_recovery", "switch_mode_reconnect", "suicide_exit", "loop_stage_one")
     _full_auto_step_ids = (*_stage_five_step_ids, *_stage_six_step_ids)
     _stage_four_step_ids = (*_stage_four_common_ids, "warehouse", *_full_auto_step_ids)
-    _stage_step_ids = (
-        ("nav_game",),
-        ("rename_pak", "open_paks"),
-        _wegame_step_ids,
-        (*_stage_four_common_ids, "warehouse"),
-        _stage_five_step_ids,
-        _stage_six_step_ids,
-    )
-    _nav_step_labels = ("模式", "大厅", "地图", "", "行动", "配装", "继续", "出发", "选人")
 
     # ── View State ───────────────────────────────────────────────────────────
 
@@ -50,7 +41,7 @@ class ActionsMixin:
         self._set_ui(statusText=text, statusState=state, statusTooltip=tooltip)
 
     def _build_steps(self) -> None:
-        """Create idle step, navigation pill and stage state for the configured map."""
+        """Create the visible steps for the configured map."""
         map_name = self.config.map_name
         steps = {
             "nav_game": ("接管游戏", "从当前游戏画面继续"),
@@ -75,8 +66,7 @@ class ActionsMixin:
         }
         self._steps = {step_id: {"title": title, "state": "idle", "tooltip": tooltip}
                        for step_id, (title, tooltip) in steps.items()}
-        self._nav_states = ["idle"] * len(self._nav_step_labels)
-        self._stages = ["idle"] * len(self._stage_step_ids)
+        self._nav_states = ["idle"] * len(self.workflow.game_navigator.steps)
         self._sync_full_auto_step_hints(publish=False)
         self._publish_steps()
 
@@ -97,14 +87,11 @@ class ActionsMixin:
 
     def _publish_steps(self) -> None:
         navigator_steps = self.workflow.game_navigator.steps
-        short_map = "AZ3" if self.config.map_id == "az3" else "长弓"
         self._set_ui(
             steps={step_id: {"text": info["title"], "state": info["state"], "tooltip": info["tooltip"]}
                    for step_id, info in self._steps.items()},
-            navPills=[{"text": label or short_map, "state": state,
-                       "tooltip": navigator_steps[index].name}
-                      for index, (label, state) in enumerate(zip(self._nav_step_labels, self._nav_states))],
-            stages=list(self._stages),
+            navSteps=[{"text": step.name, "state": state}
+                      for step, state in zip(navigator_steps, self._nav_states)],
         )
 
     def _set_running_controls(self, running: bool) -> None:
@@ -153,7 +140,7 @@ class ActionsMixin:
         }
 
     def run_step(self, step_id: str) -> None:
-        """Run a single step from its pill."""
+        """Run the selected step."""
         if step_id == "rename_pak":
             self._dbg_rename_pak()
         elif step_id == "open_paks":
@@ -636,7 +623,7 @@ class ActionsMixin:
         if self.navigation_timer.interval() != interval:
             self.navigation_timer.setInterval(interval)
         cur_step_idx = navigator.step_index
-        self.update_nav_substep_pills(cur_step_idx)
+        self._update_nav_steps(cur_step_idx, event)
         if event is None:
             return
 
@@ -666,7 +653,6 @@ class ActionsMixin:
 
             if event.status == NavigationStatus.COMPLETE:
                 self.set_step_state("nav_game", "success")
-                self.update_nav_substep_pills(len(self._nav_states))
                 if self._navigation_mode == "step":
                     self.write_log("单步检测完成，停在选人界面。")
                     self._offer_continue("exit_game")
@@ -702,8 +688,8 @@ class ActionsMixin:
             self.write_log(f"屏蔽 Pak 失败：{exc}")
             self._sync_pak_button_state()
             return
-        self._sync_pak_button_state()
         self.set_step_state("rename_pak", "success")
+        self._sync_pak_button_state()
         if self.is_continuous_mode and self._ensure_wegame_bound():
             yield from self._run_wegame_post_process_tasks()
         else:
@@ -801,7 +787,7 @@ class ActionsMixin:
                 self.set_step_state("restore_pak", "failed", str(exc))
                 self.write_log(f"第四阶段地图恢复失败：{exc}")
                 return
-            self._sync_pak_button_state()
+            self._sync_pak_button_state(keep_progress=True)
             self.set_step_state("restore_pak", "success")
             self.write_log("第四阶段：Pak 已恢复，接下来可发送地图恢复请求。")
             if self.execution_mode == "step":
@@ -967,10 +953,6 @@ class ActionsMixin:
         title = info["title"] if info else step_id
         if info:
             info["state"] = state
-        if state != "skipped":
-            for stage, step_ids in enumerate(self._stage_step_ids):
-                if step_id in step_ids:
-                    self._stages[stage] = state
         self._publish_steps()
         if state == "skipped":
             return
@@ -979,14 +961,24 @@ class ActionsMixin:
         self._set_status(text, state if state in prefix else "idle",
                          f"失败详情：{detail}" if state == "failed" and detail else "")
 
-    def update_nav_substep_pills(self, active_index: int) -> None:
-        """Mark navigation pills before the cursor as done and the cursor as running."""
-        self._nav_states = ["success" if index < active_index else "running" if index == active_index else "idle"
-                            for index in range(len(self._nav_states))]
+    def _update_nav_steps(self, active_index: int, event=None) -> None:
+        """Only check off actions we observed, including the final operator screen."""
+        finished = event is not None and event.status == NavigationStatus.COMPLETE
+        if finished:
+            active_index = len(self._nav_states) - 1
+        elif event and event.step_completed:
+            self._nav_states[active_index - 1] = "success"
+        for index, state in enumerate(self._nav_states):
+            if index < active_index:
+                self._nav_states[index] = "success" if state == "success" else "skipped"
+            elif index == active_index:
+                self._nav_states[index] = "success" if finished else "running"
+            else:
+                self._nav_states[index] = "idle"
         self._publish_steps()
 
     def reset_all_step_states(self) -> None:
-        """Reset all steps, navigation pills and stage markers to idle."""
+        """Reset all steps and stage markers to idle."""
         self._resume_step = None
         self._set_ui(mapEnabled=not self._automation_active(),
                      continueEnabled=self.workflow.is_navigation_paused)
@@ -1079,20 +1071,20 @@ class ActionsMixin:
             action = partial(wf.start_game_navigation, game_process, initial_step=initial_step, auto_align=not jump)
         self._set_running_controls(True)
         self.set_step_state("nav_game", "running")
-        self.update_nav_substep_pills(initial_step)
+        self._update_nav_steps(initial_step)
         event = yield action
         self.write_log(event.message)
         self.navigation_timer.start()
         yield from self._advance_game_navigation_tasks()
 
-    def _sync_pak_button_state(self) -> None:
+    def _sync_pak_button_state(self, *, keep_progress=False) -> None:
         disabled = self.workflow.get_pak_status(
             self.config.game_install_dir, self.config.active_pak_names) == "disabled"
         info = self._steps["rename_pak"]
         info["title"] = "恢复 Pak" if disabled else "屏蔽 Pak"
         info["tooltip"] = ("点击移除 .disabled 后缀，恢复为正常 .pak 文件" if disabled
                            else "点击重命名为 .disabled 以屏蔽加载，再点一次可恢复")
-        if disabled or info["state"] not in ("running", "failed"):
+        if not keep_progress and info["state"] not in ("running", "failed"):
             info["state"] = "success" if disabled else "idle"
         self._publish_steps()
 
