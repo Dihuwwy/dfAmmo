@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import shutil
 import sys
 from dataclasses import dataclass, asdict, field
@@ -146,11 +147,39 @@ class AppConfig:
             data = json.loads(path.read_text(encoding="utf-8"))
             if not isinstance(data, dict):
                 raise ValueError("配置文件顶层必须是 JSON 对象。")
+            choices = {
+                "operation_mode": ("semi_auto", "full_auto"),
+                "update_channel": ("stable", "beta"),
+                "map_id": ("changgong", "az3"),
+                "full_auto_safebox_size": ("default", "4", "6", "9"),
+            }
+            settings = {}
             for key, value in data.items():
-                if key.endswith("_template") and isinstance(value, str):
-                    data[key] = TEMPLATE_RENAMES.get(value, value)
-            return cls(**{k: v for k, v in data.items()
-                          if k in cls.__dataclass_fields__ and k != "save_error"})
+                if key not in cls.__dataclass_fields__ or key == "save_error":
+                    continue
+                default = cls.__dataclass_fields__[key].default
+                if key in choices:
+                    valid = value in choices[key]
+                elif isinstance(default, tuple):
+                    valid = isinstance(value, list) and bool(value) and all(
+                        isinstance(item, str) and item.strip() for item in value)
+                    if valid and key == "pak_file_names":
+                        valid = all(re.fullmatch(r"[\w-]+\.pak", name, re.I) for name in value)
+                    if valid:
+                        value = tuple(value)
+                elif key.endswith("_threshold"):
+                    valid = type(value) in (int, float) and 0 < value <= 1
+                elif key == "full_auto_loop_count":
+                    valid = type(value) is int and 0 <= value <= 999
+                elif type(default) is int:
+                    valid = type(value) is int and 0 < value <= 2_147_483_647
+                else:
+                    valid = type(value) is type(default)
+                if not valid:
+                    logger.warning("配置项 %s 无效，已使用默认值。", key)
+                    continue
+                settings[key] = TEMPLATE_RENAMES.get(value, value) if key.endswith("_template") else value
+            return cls(**settings)
         except FileNotFoundError:
             config = cls()
             try:
