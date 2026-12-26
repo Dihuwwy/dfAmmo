@@ -14,7 +14,7 @@ ApplicationWindow {
 
     title: ui.windowTitle
     width: 960
-    height: 730
+    height: 570
     minimumWidth: 820
     minimumHeight: 560
     color: Theme.window
@@ -122,6 +122,10 @@ ApplicationWindow {
     }
 
     property bool logsOnly: false
+    onLogsOnlyChanged: {
+        if (logsOnly && logText.selectedText === "")
+            Qt.callLater(window.scrollLogToEnd)
+    }
 
     component AppMark: Rectangle {
         radius: width * 0.28
@@ -411,32 +415,14 @@ ApplicationWindow {
             }
         }
 
-        // ── Flow and log ─────────────────────────────────────────────────
-        SplitView {
+        StackLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            orientation: Qt.Vertical
-
-            handle: Item {
-                id: grip
-                implicitHeight: 12
-
-                Rectangle {
-                    anchors.centerIn: parent
-                    width: 40
-                    height: 4
-                    radius: 2
-                    color: "#B8BECC"
-                    opacity: grip.SplitHandle.hovered || grip.SplitHandle.pressed ? 1 : 0
-                    Behavior on opacity { NumberAnimation { duration: Theme.fast } }
-                }
-            }
+            currentIndex: window.logsOnly ? 1 : 0
 
             ScrollView {
                 id: stepperScroll
-                visible: !window.logsOnly
-                SplitView.preferredHeight: stepperCard.implicitHeight
-                SplitView.minimumHeight: 124
+                Layout.minimumHeight: 0
                 contentWidth: availableWidth
                 contentHeight: stepperCard.implicitHeight
                 clip: true
@@ -444,7 +430,7 @@ ApplicationWindow {
                 Card {
                     id: stepperCard
                     width: stepperScroll.availableWidth
-                    height: implicitHeight
+                    height: Math.max(implicitHeight, stepperScroll.availableHeight)
                     implicitHeight: stepper.implicitHeight + 28
                     enabled: !ui.controlsLocked
 
@@ -538,8 +524,7 @@ ApplicationWindow {
             }
 
             Card {
-                SplitView.fillHeight: true
-                SplitView.minimumHeight: 150
+                Layout.minimumHeight: 0
 
                 ColumnLayout {
                     anchors.fill: parent
@@ -554,14 +539,7 @@ ApplicationWindow {
                         Layout.fillHeight: false
                         spacing: 6
 
-                        SectionTitle { text: window.logsOnly ? "全部记录" : "运行日志" }
-                        AppButton {
-                            kind: "ghost"
-                            glyph: window.logsOnly ? "\uE73F" : "\uE740"
-                            tip: window.logsOnly ? "返回概览" : "展开日志"
-                            implicitHeight: 28
-                            onClicked: window.logsOnly = !window.logsOnly
-                        }
+                        SectionTitle { text: "全部记录" }
                         Item { Layout.fillWidth: true }
                         AppButton {
                             kind: "ghost"
@@ -651,7 +629,7 @@ ApplicationWindow {
 
         function onLogAppended(html) {
             const flickable = logScroll.contentItem
-            const follow = logText.selectedText === ""
+            const follow = window.logsOnly && logText.selectedText === ""
                 && flickable.contentY >= flickable.contentHeight - flickable.height - 12
             logText.append(html)
             if (follow)
