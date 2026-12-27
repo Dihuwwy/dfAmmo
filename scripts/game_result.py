@@ -136,17 +136,29 @@ def _wait_for_game_ui(workflow, template_paths, threshold, timeout):
     )
 
 
-def _has_tab_start_hint(source):
+def _bottom_hint(source):
+    h, w = source.shape[:2]
+    roi = source[int(h * 0.90):int(h * 0.95), int(w * 0.44):int(w * 0.56)]
+    return cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY).astype(np.float32)
+
+
+def _has_space_hint(gray, key, height):
+    # Match the symbol inside the keycap, independent of its brightness.
+    for size in (29, 26, 32):
+        scale = height / 1600 * size / 29
+        glyph = cv2.resize(key, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+        scores = cv2.matchTemplate(gray, glyph, cv2.TM_CCOEFF_NORMED)
+        if cv2.minMaxLoc(scores)[1] >= 0.85:
+            return True
+    return False
+
+
+def _has_tab_start_hint(gray, width, height):
     """Detect the static bottom-center 'Tab 开始游戏' keycap hint in the 特勤处 scene.
 
     Only the small white Tab keycap frame is matched (not the dynamic 3D scene),
     sized relative to the frame so it works at any resolution or DPI.
     """
-    height, width = source.shape[:2]
-    x0, x1 = int(width * 0.44), int(width * 0.56)
-    y0, y1 = int(height * 0.90), int(height * 0.95)
-    roi = source[y0:y1, x0:x1]
-    gray = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
     white = (gray > 200).astype(np.uint8) * 255
     contours, _ = cv2.findContours(white, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     w_exp, h_exp = width * 0.013, height * 0.017
@@ -179,6 +191,8 @@ def confirm_notices_and_enter_lobby(workflow, template_path, confirm_path, thres
     deadline = time.monotonic() + timeout
 
     activity_path = directory / "df_activity_skip.png"
+    space_path = directory / "df_key_space.npy"
+    space_key = np.load(space_path) if space_path.is_file() else None
     last_notice_click = last_mode_click = last_tab = float("-inf")
     activity_skipped = False
     unknown_since = None
@@ -237,8 +251,11 @@ def confirm_notices_and_enter_lobby(workflow, template_path, confirm_path, thres
                 workflow.control.wait(0.5)
             continue
 
-        if (not activity_skipped and activity_path.is_file()
-                and workflow.locator.match_in_source(source, activity_path, window, threshold).matched):
+        hint = _bottom_hint(source)
+        space_visible = space_key is not None and _has_space_hint(hint, space_key, source.shape[0])
+        if not space_visible and activity_path.is_file():
+            space_visible = workflow.locator.match_in_source(source, activity_path, window, threshold).matched
+        if space_visible and not activity_skipped:
             workflow.keyboard.press(win32con.VK_SPACE, window_handle=window.handle)
             activity_skipped = True
             unknown_since = None
@@ -247,7 +264,7 @@ def confirm_notices_and_enter_lobby(workflow, template_path, confirm_path, thres
             continue
 
         # 特勤处 3D scene (static bottom-center Tab keycap): press Tab to open lobby menu.
-        if _has_tab_start_hint(source):
+        if not space_visible and _has_tab_start_hint(hint, source.shape[1], source.shape[0]):
             unknown_since = None
             if now - last_tab >= 2.5:
                 workflow.control.check()
