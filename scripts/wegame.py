@@ -104,6 +104,8 @@ class WeGame:
 
     def _read(self, window, operation, label, timeout=5, *, manager=False, wait_ready=False):
         """Each attempt owns a fresh raw tree. None means the UI is still loading."""
+        if not manager and not wait_ready:
+            timeout = max(timeout, 20)
         deadline = time.monotonic() + timeout
         recover_at = time.monotonic() + 3
         reason = ""
@@ -125,7 +127,21 @@ class WeGame:
                     continue
                 window = current
             else:
-                current = self.binder.resolve(window)
+                current = window if (window is not None and window.is_alive()) else None
+                if current:
+                    try:
+                        current = self.binder.resolve(window)
+                    except (OSError, RuntimeError):
+                        current = self.binder.find_wegame()
+                else:
+                    current = self.binder.find_wegame()
+                if not current:
+                    # WeGame may still be exiting game mode; poll for its new main window within the step timeout.
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError(f"{label}超时：等待 WeGame 主窗口恢复后仍未出现。")
+                    self.control.wait(0.5)
+                    continue
+                window = current
             try:
                 if win32gui.IsIconic(current.handle) or (not manager and not win32gui.IsWindowVisible(current.handle)):
                     win32gui.ShowWindow(current.handle, win32con.SW_RESTORE)

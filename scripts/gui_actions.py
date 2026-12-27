@@ -221,6 +221,15 @@ class ActionsMixin:
 
         self._set_wegame_binding(bound_window)
 
+    def _wegame_process_running(self) -> bool:
+        """True while WeGame's main process is alive (even if it hides its window in game mode)."""
+        import psutil
+        for proc in psutil.process_iter(("name",)):
+            name = (proc.info.get("name") or "").lower()
+            if name == "wegame.exe":
+                return True
+        return False
+
     def _ensure_wegame_bound(self) -> bool:
         if self.bound_window and self.bound_window.is_alive():
             return True
@@ -228,7 +237,18 @@ class ActionsMixin:
         if window:
             self._set_wegame_binding(window)
             return True
-        if self.bound_window:
+        # In game mode WeGame hides its CEF main window to save resources; as long as the
+        # process is alive it is still connected. Its main window returns after game exit,
+        # and WeGame client steps poll for it then without forcing it visible now.
+        if self._wegame_process_running():
+            if not self._ui_state.get("connected"):
+                self._set_ui(connected=True, connTitle="WeGame（游戏模式）",
+                             connSubtitle="wegame.exe 运行中，游戏退出后自动恢复窗口",
+                             connTooltip="WeGame 进程存活，无需在当前保持可见的窗口")
+                if self._ui_state.get("statusState") == "warning" and "WeGame" in self._ui_state.get("statusText", ""):
+                    self._set_status("准备就绪", "idle")
+            return True
+        if self.bound_window or self._ui_state.get("connected"):
             self.bound_window = None
             self._set_ui(connected=False, connTitle="未绑定窗口", connSubtitle="", connTooltip="")
         return False
@@ -551,7 +571,7 @@ class ActionsMixin:
             yield from self._begin_navigation(game_process)
             return
 
-        if self.bound_window is None:
+        if self.bound_window is None and not self._wegame_process_running():
             self._set_status("请先打开 WeGame，或将右上角的连接状态拖到 WeGame 窗口", "warning")
             self.write_log("游戏未启动，WeGame 未连接。")
             self.write_log("请把右上角的连接状态拖到 WeGame 窗口。")
