@@ -30,24 +30,23 @@ def _guid(value):
 _CLSID = _guid("ff48dba4-60ef-4201-aa87-54103eef594e")
 _AUTOMATION = _guid("30cbe57d-d9d0-452a-ab13-7ac5ac4825ee")
 _INVOKE = _guid("fb377fbe-8ea6-46d5-9c73-6499642d3059")
-_OLEACC = ct.OleDLL("oleacc")
-_OLEACC.AccessibleObjectFromWindow.argtypes = (Ptr, DWORD, ct.c_void_p, ct.POINTER(Ptr))
-_OLEACC.AccessibleObjectFromWindow.restype = ct.c_long
-_IID_IACCESSIBLE = _guid("618736e0-3c3d-11cf-810c-00aa00389b71")
-_OBJID_CLIENT = DWORD(0xFFFFFFFC)
+_USER32 = ct.WinDLL("user32", use_last_error=True)
+_USER32.SendMessageTimeoutW.argtypes = (Ptr, ct.c_uint, Ptr, Ptr, ct.c_uint, ct.c_uint, ct.POINTER(ct.c_size_t))
+_USER32.SendMessageTimeoutW.restype = ct.c_size_t
+_WM_GETOBJECT = 0x003D
+_SMTO_ABORTIFHUNG = 0x0002
+_OBJID_CLIENT_PTR = ct.c_void_p(0xFFFFFFFC)
 
 
 def _wake_ax(host):
-    """Ask Chromium for an MSAA object so it builds its DOM accessibility tree.
+    """Ask Chromium to expose its full UIA DOM tree via WM_GETOBJECT(OBJID_CLIENT).
 
-    Without this, a freshly started WeGame process returns an empty Document with
-    no children from UIA until an assistive client has queried it via oleacc.
+    WM_GETOBJECT is the native UIA activation handshake Chromium listens for;
+    AccessibleObjectFromWindow alone can return the legacy MSAA bridge instead.
     """
-    ptr = Ptr()
-    hr = _OLEACC.AccessibleObjectFromWindow(Ptr(host), _OBJID_CLIENT,
-                                           ct.byref(_IID_IACCESSIBLE), ct.byref(ptr))
-    if hr == 0 and ptr:
-        _call(ptr, 2)  # Release the temporary IAccessible reference
+    result = ct.c_size_t(0)
+    _USER32.SendMessageTimeoutW(Ptr(host), _WM_GETOBJECT, None, _OBJID_CLIENT_PTR,
+                                _SMTO_ABORTIFHUNG, 1500, ct.byref(result))
 
 
 @lru_cache(None)
