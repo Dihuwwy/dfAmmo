@@ -198,6 +198,17 @@ class ElementLocator:
         score, _ = self._full_match(source, card)
         return score >= threshold
 
+    def lobby_visible(self, window, template_path):
+        # The app may cover the map name. The 端游对局 label stays on the right.
+        crop = BoundWindow(window.handle, left=max(window.left, window.right - 800),
+                           top=max(window.top, window.bottom - 520), right=window.right, bottom=window.bottom)
+        label = self.get_template(template_path)[17:40, 355:469]
+        if crop.right - crop.left < label.shape[1] or crop.bottom - crop.top < label.shape[0] or not label.size:
+            return False
+        gray = cv2.cvtColor(self.grab_window_bgr(crop), cv2.COLOR_BGR2GRAY)
+        score, _ = self._full_match(gray, cv2.cvtColor(label, cv2.COLOR_BGR2GRAY))
+        return score >= 0.75
+
     def find_map_entry(self, source, window, template_path, threshold):
         # The squad icon and green action bar stay in place even for 行前备战.
         card = self.get_template(template_path)

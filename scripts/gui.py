@@ -13,6 +13,7 @@ from PySide6.QtQuickControls2 import QQuickStyle
 
 from scripts.config import APP_ICON_PATH, AppConfig
 from scripts.dpi import physical_coordinates
+from scripts.element_locator import ElementLocator
 from scripts.gui_actions import ActionsMixin
 from scripts.template_capture import TemplateCaptureOverlay
 from scripts.window_binding import BoundWindow
@@ -38,6 +39,7 @@ class MainController(ActionsMixin, UpdateMixin, QObject):
 
     logAppended = Signal(str)
     logReset = Signal(str)
+    lobbyDetected = Signal(bool)
     toast = Signal(str, str)
 
     def __init__(self, config: AppConfig | None = None) -> None:
@@ -74,6 +76,8 @@ class MainController(ActionsMixin, UpdateMixin, QObject):
         self.task_runner.failed.connect(self._on_worker_failed)
 
         self.wegame_timer = QTimer(self)
+        self._preview_locator = ElementLocator()
+        self.lobbyDetected.connect(self._preview_lobby)
         self.wegame_timer.timeout.connect(self._poll_wegame)
         self.game_process_timer = QTimer(self)
         self.game_process_timer.setInterval(self.config.game_process_poll_interval_ms)
@@ -111,6 +115,33 @@ class MainController(ActionsMixin, UpdateMixin, QObject):
     def _poll_wegame(self) -> None:
         if not self._binding and not self._close_pending:
             self._ensure_wegame_bound()
+            if self._can_preview_lobby() and self.window.isExposed():
+                self.task_runner.executor.submit(self._detect_lobby)
+
+    def _can_preview_lobby(self):
+        return (not self._closed and not self._automation_active() and not self._resume_step
+                and self._steps["nav_game"]["state"] == "idle"
+                and all(state in ("idle", "skipped") for state in self._nav_states))
+
+    def _detect_lobby(self):
+        wf = self.workflow
+        try:
+            game = wf.find_game_process()
+            window = game and wf.window_binder.bind_by_process_id(game.process_id)
+            visible = bool(window and not win32gui.IsIconic(window.handle) and self._preview_locator.lobby_visible(
+                window, wf.game_navigator.template_dir / "df_map_choose.png"))
+        except (OSError, win32gui.error):
+            return
+        self.lobbyDetected.emit(visible)
+
+    def _preview_lobby(self, visible):
+        if not self._can_preview_lobby():
+            return
+        start = self.workflow.game_navigator.step_index_of("open_map") if visible else 0
+        states = ["skipped" if i < start else "idle" for i in range(len(self._nav_states))]
+        if states != self._nav_states:
+            self._nav_states = states
+            self._publish_steps()
 
     # ── View Setup ───────────────────────────────────────────────────────────
 
