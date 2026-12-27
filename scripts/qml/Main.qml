@@ -440,7 +440,7 @@ ApplicationWindow {
                             width: 16
                             height: 16
                             radius: 8
-                            color: fillToggle.checked ? Theme.onPrimary : Theme.card
+                            color: Theme.card
                             Behavior on x { NumberAnimation { duration: Theme.fast } }
                         }
                     }
@@ -455,6 +455,9 @@ ApplicationWindow {
         }
 
         Card {
+            id: actions
+            readonly property bool running: ui.stopEnabled && !ui.continueEnabled
+            readonly property bool failed: ui.statusState === "failed"
             Layout.fillWidth: true
             implicitHeight: 68
             color: Theme.stepFill
@@ -465,40 +468,48 @@ ApplicationWindow {
                 spacing: 8
 
                 Text {
+                    id: statusLabel
                     Layout.fillWidth: true
                     font.pixelSize: 15
                     text: ui.statusText
-                    color: ({ running: Theme.primary, success: Theme.success, failed: Theme.danger })[ui.statusState] || Theme.text
+                    color: ({ success: Theme.success, failed: Theme.danger, warning: Theme.warning })[ui.statusState] || Theme.text
+                    wrapMode: Text.Wrap
+                    maximumLineCount: 2
                     elide: Text.ElideRight
                     font.weight: Font.Medium
                     HoverHandler { id: statusHover }
                     Tip {
-                        visible: ui.statusTooltip !== "" && statusHover.hovered
-                        text: ui.statusTooltip
+                        visible: statusLabel.truncated && statusHover.hovered
+                        text: ui.statusText
                     }
                 }
                 AppButton {
-                    kind: "primary"
-                    glyph: ""
-                    text: "开始卡邮件"
-                    enabled: ui.startEnabled
+                    visible: actions.failed && !actions.running && !window.logsOnly
+                    kind: "ghost"
+                    text: "查看日志"
+                    onClicked: window.logsOnly = true
+                }
+                AppButton {
+                    visible: ui.continueEnabled && ui.statusState === "idle"
+                    kind: "ghost"
+                    text: "重新开始"
+                    tip: "清除本次进度，从头开始"
+                    enabled: !ui.controlsLocked
                     onClicked: backend.startCardMail()
                 }
                 AppButton {
-                    kind: ui.paused ? "soft" : "tonal"
-                    glyph: ""
-                    text: "继续"
-                    tip: "继续执行 (Ctrl+F12)"
-                    enabled: ui.continueEnabled
-                    onClicked: backend.continueNavigation()
-                }
-                AppButton {
-                    kind: "danger"
-                    glyph: ""
-                    text: "停止"
-                    tip: "停止任务 (Shift+F12)"
-                    enabled: ui.stopEnabled
-                    onClicked: backend.emergencyStop()
+                    kind: actions.running ? "danger" : "primary"
+                    glyph: actions.running ? "" : ui.continueEnabled ? "" : ""
+                    text: actions.running ? "停止" : !ui.continueEnabled ? "开始卡邮件"
+                        : actions.failed ? "重试"
+                        : ui.executionMode === "step" && ui.statusState === "waiting" ? "执行下一步" : "继续"
+                    tip: actions.running ? "停止任务 (Shift+F12)" : ui.continueEnabled ? text + " (Ctrl+F12)" : ""
+                    enabled: actions.running || (!ui.controlsLocked && (ui.startEnabled || ui.continueEnabled))
+                    onClicked: {
+                        if (actions.running) backend.emergencyStop()
+                        else if (ui.continueEnabled) backend.continueNavigation()
+                        else backend.startCardMail()
+                    }
                 }
             }
         }

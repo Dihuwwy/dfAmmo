@@ -37,8 +37,8 @@ class ActionsMixin:
                 self._ui_state[key] = value
                 self.ui.insert(key, value)
 
-    def _set_status(self, text: str, state: str, tooltip: str = "") -> None:
-        self._set_ui(statusText=text, statusState=state, statusTooltip=tooltip)
+    def _set_status(self, text: str, state: str) -> None:
+        self._set_ui(statusText=text, statusState=state)
 
     def _build_steps(self) -> None:
         """Create the visible steps for the configured map."""
@@ -115,8 +115,11 @@ class ActionsMixin:
         except Exception as exc:
             if step_id == "delete_map" and "confirm" in self.workflow.progress.completed:
                 fail_label = "关闭资源包管理器"
-            self.set_step_state(step_id, "failed", str(exc))
-            self.write_log(f"{fail_label}失败：{exc}")
+            if step_id in ("wait_wegame", "click_more", "assets_manage"):
+                self._resume_step = step_id
+            message = f"{fail_label}失败：{exc}"
+            self.set_step_state(step_id, "failed", message)
+            self.write_log(message)
             return False
         self.set_step_state(step_id, "success")
         self.write_log(success_msg(result) if callable(success_msg) else success_msg)
@@ -247,9 +250,18 @@ class ActionsMixin:
         self._set_ui(continueEnabled=is_paused, paused=is_paused)
 
 
+    def _step_name(self, step: str) -> str:
+        if step == "nav_game" and self.workflow.game_navigator.current_step:
+            return self.workflow.game_navigator.current_step.name
+        if step in self._steps:
+            return self._steps[step]["title"]
+        return {"launch": "启动游戏", "exit_game": "退出游戏", "next_round": "开始下一轮",
+                "toggle_pak": "切换 Pak 状态"}.get(step, "当前操作")
+
     def _offer_continue(self, step: str) -> None:
         self._resume_step = step
-        self.write_log("已暂停。点击“继续”或按 Ctrl+F12 执行下一步。")
+        self._set_status(f"下一步 · {self._step_name(step)}", "waiting")
+        self.write_log("已暂停，按 Ctrl+F12 继续。")
 
     def continue_navigation(self) -> None:
         if not (self.workflow.is_navigation_paused or self._resume_step):
@@ -327,12 +339,13 @@ class ActionsMixin:
         # Keep the cursor visible on the stopped navigation step, without the running pulse.
         self._nav_states = ["current" if state == "running" else state for state in self._nav_states]
         self._publish_steps()
-        self._set_status("任务已停止", "idle")
+        self._set_status(f"已停止 · 下次从「{self._step_name(self._resume_step)}」继续"
+                         if self._resume_step else "任务已停止", "idle")
 
         if was_running:
             self.write_log("[任务停止] 已通过快捷键/按钮停止当前自动化任务。")
             if self._resume_step:
-                self.write_log("已保留当前步骤及小操作进度，可点击“继续”接续；点击“开始卡邮件”重新开始。")
+                self.write_log("已保留当前进度，点击“继续”接续或选择“重新开始”。")
         else:
             self.write_log("[任务停止] 当前无正在运行的自动化任务。")
 
@@ -533,10 +546,12 @@ class ActionsMixin:
             return
 
         if self.bound_window is None:
+            self._set_status("请先打开 WeGame，或将右上角的连接状态拖到 WeGame 窗口", "warning")
             self.write_log("游戏未启动，WeGame 未连接。")
             self.write_log("请把右上角的连接状态拖到 WeGame 窗口。")
             return
 
+        self._set_status("正在从 WeGame 启动游戏…", "running")
         self.write_log("正在从 WeGame 启动游戏…")
         try:
             yield partial(self.workflow.progress.run, "launch",
@@ -545,7 +560,7 @@ class ActionsMixin:
             raise
         except Exception as exc:
             self.write_log(f"启动失败：{exc}")
-            self._set_status("启动失败，请查看日志", "failed")
+            self._set_status(f"启动失败：{exc}", "failed")
             return
 
         self._set_running_controls(True)
@@ -624,6 +639,8 @@ class ActionsMixin:
             self.navigation_timer.setInterval(interval)
         cur_step_idx = navigator.step_index
         self._update_nav_steps(cur_step_idx, event)
+        if step and (event is None or event.status == NavigationStatus.RUNNING):
+            self._set_status(f"当前步骤 · {step.name}", "running")
         if event is None:
             return
 
@@ -634,13 +651,14 @@ class ActionsMixin:
             self.workflow.game_navigator.pause()
             self.workflow.control.paused.set()
             self._set_pause_button_state(True)
-            self.write_log("单步完成。点击“继续”或按 Ctrl+F12 执行下一步。")
+            self._set_status(f"下一步 · {self._step_name('nav_game')}", "waiting")
+            self.write_log("单步完成，按 Ctrl+F12 继续。")
             return
         if event.status == NavigationStatus.PAUSED:
             self.navigation_timer.stop()
             self.workflow.control.paused.set()
             self._set_pause_button_state(is_paused=True)
-            self._set_status(f"流程已暂停（步骤 {cur_step_idx + 1}）", "running")
+            self._set_status(event.message, "warning")
             return
 
         if event.status in (NavigationStatus.COMPLETE, NavigationStatus.FAILED):
@@ -648,6 +666,7 @@ class ActionsMixin:
             self._set_running_controls(False)
 
             if event.status == NavigationStatus.FAILED:
+                self._resume_step = "nav_game"
                 self.set_step_state("nav_game", "failed", event.message)
                 return
 
@@ -958,8 +977,7 @@ class ActionsMixin:
             return
         prefix = {"running": "进行中", "success": "已完成", "failed": "失败"}
         text = f"{prefix[state]}：{title}" if state in prefix else "准备就绪"
-        self._set_status(text, state if state in prefix else "idle",
-                         f"失败详情：{detail}" if state == "failed" and detail else "")
+        self._set_status(detail or text, state if state in prefix else "idle")
 
     def _update_nav_steps(self, active_index: int, event=None) -> None:
         """Only check off actions we observed, including the final operator screen."""
@@ -1009,6 +1027,7 @@ class ActionsMixin:
     def _dbg_require_bound(self) -> bool:
         """Return True if WeGame window is bound; log an error otherwise."""
         if not self._ensure_wegame_bound():
+            self._set_status("请先连接 WeGame", "warning")
             self.write_log("请先连接 WeGame。")
             return False
         return True

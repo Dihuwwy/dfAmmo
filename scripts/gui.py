@@ -252,6 +252,7 @@ class MainController(ActionsMixin, UpdateMixin, QObject):
         self.navigation_timer.stop()
         self.workflow.cancel_game_navigation()
         self._set_running_controls(False)
+        self._set_status(f"后台任务失败：{message}", "failed")
         self.write_log(f"后台任务失败：{message}")
 
     def _check_hotkey(self) -> None:
