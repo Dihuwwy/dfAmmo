@@ -151,6 +151,12 @@ class WeGame:
                     raise RuntimeError(f"{label}失败，请检查 WeGame 权限和窗口状态：{exc}") from exc
                 self.control.wait(0.5)
                 continue
+            except RuntimeError as exc:
+                # Transient UI refresh (e.g. '清理中' -> '启动') or a container without InvokePattern.
+                # Keep polling until the deadline instead of aborting the whole step.
+                if time.monotonic() >= deadline:
+                    raise TimeoutError(f"{label}超时：{exc}") from None
+                reason = str(exc)
             if time.monotonic() >= deadline:
                 if wait_ready:
                     raise TimeoutError(f"{label}超时：{reason}（窗口 {current.handle}）。")
@@ -166,20 +172,25 @@ class WeGame:
         node.invoke()
         return True
 
-    def _home(self, window, action, label, timeout):
+    def _home(self, window, action, label, timeout, *, wait_ready=False):
         self._dismiss_report()
         switched = False
         def visit(doc):
             nonlocal switched
             if not doc.find("烽火地带"):
-                if not switched:
-                    self._invoke(doc.find("首页", BUTTON))
+                home = doc.find("首页", BUTTON)
+                if home and not switched:
+                    self._invoke(home)
                     switched = True
                 return None
             start = _start(doc)
             if start:
                 return self._invoke(start) if action else True
-        return self._read(window, visit, label, timeout, wait_ready=not action)
+            return None
+        # After a map deletion WeGame shows '清理中' instead of '启动' for a while: wait for '启动' first.
+        effective_wait = wait_ready or action
+        timeout = max(timeout, 60) if action else timeout
+        return self._read(window, visit, label, timeout, wait_ready=effective_wait)
 
     def wait_ready(self, window, timeout):
         return self._home(window, False, "等待启动按钮", timeout)
