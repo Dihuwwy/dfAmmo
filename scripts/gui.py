@@ -73,6 +73,8 @@ class MainController(ActionsMixin, UpdateMixin, QObject):
         self.task_runner.busy_changed.connect(self._on_worker_busy_changed)
         self.task_runner.failed.connect(self._on_worker_failed)
 
+        self.wegame_timer = QTimer(self)
+        self.wegame_timer.timeout.connect(self._poll_wegame)
         self.game_process_timer = QTimer(self)
         self.game_process_timer.setInterval(self.config.game_process_poll_interval_ms)
         self.game_process_timer.timeout.connect(self.check_game_process)
@@ -102,8 +104,13 @@ class MainController(ActionsMixin, UpdateMixin, QObject):
         self._restore_geometry()
         if self.config.save_error:
             self.write_log(self.config.save_error)
+        self.wegame_timer.start(1500)
         if not self._ensure_wegame_bound():
-            self.write_log("未找到 WeGame。打开客户端后重试，或将右上角的连接状态拖到 WeGame 窗口。")
+            self.write_log("等待 WeGame 窗口出现后自动连接，也可拖动右上角的连接状态手动绑定。")
+
+    def _poll_wegame(self) -> None:
+        if not self._binding and not self._close_pending:
+            self._ensure_wegame_bound()
 
     # ── View Setup ───────────────────────────────────────────────────────────
 
@@ -206,7 +213,7 @@ class MainController(ActionsMixin, UpdateMixin, QObject):
             return
         self._closed = True
         self._shutdown_updates()
-        for timer in (self.game_process_timer, self.navigation_timer, self.hotkey_timer, self._log_flush_timer):
+        for timer in (self.wegame_timer, self.game_process_timer, self.navigation_timer, self.hotkey_timer, self._log_flush_timer):
             timer.stop()
         self.task_runner.shutdown()
         self.workflow.cancel_game_navigation()

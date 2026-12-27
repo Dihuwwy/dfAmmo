@@ -23,6 +23,13 @@ class BoundWindow:
     right: int = 0
     bottom: int = 0
 
+    def is_alive(self) -> bool:
+        try:
+            return (win32gui.IsWindow(self.handle)
+                    and win32process.GetWindowThreadProcessId(self.handle)[1] == self.process_id)
+        except win32gui.error:
+            return False
+
 
 class WindowBinder:
     """Responsible for listing and binding target windows."""

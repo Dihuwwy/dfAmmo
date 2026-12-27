@@ -222,15 +222,21 @@ class ActionsMixin:
         self._set_wegame_binding(bound_window)
 
     def _ensure_wegame_bound(self) -> bool:
-        if self.bound_window is None:
-            window = self.workflow.window_binder.find_wegame()
-            if window is None:
-                return False
+        if self.bound_window and self.bound_window.is_alive():
+            return True
+        window = self.workflow.window_binder.find_wegame()
+        if window:
             self._set_wegame_binding(window)
-        return True
+            return True
+        if self.bound_window:
+            self.bound_window = None
+            self._set_ui(connected=False, connTitle="未绑定窗口", connSubtitle="", connTooltip="")
+        return False
 
     def _set_wegame_binding(self, bound_window):
         self.bound_window = bound_window
+        if self._ui_state["statusState"] == "warning" and "WeGame" in self._ui_state["statusText"]:
+            self._set_status("准备就绪", "idle")
         self._set_ui(
             connected=True,
             connTitle=bound_window.title or "<无标题>",

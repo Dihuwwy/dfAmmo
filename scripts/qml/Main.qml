@@ -257,7 +257,7 @@ ApplicationWindow {
             Behavior on color { ColorAnimation { duration: Theme.fast } }
         }
         contentItem: Row {
-            leftPadding: window.narrow ? (width - 20) / 2 : 12
+            leftPadding: 12
             spacing: 11
             Glyph {
                 width: 20
@@ -267,7 +267,6 @@ ApplicationWindow {
                 color: railButton.selected ? Theme.text : Theme.textSecondary
             }
             Text {
-                visible: !window.narrow
                 anchors.verticalCenter: parent.verticalCenter
                 text: railButton.text
                 font.pixelSize: 14
@@ -275,7 +274,6 @@ ApplicationWindow {
                 color: railButton.selected ? Theme.text : Theme.textSecondary
             }
         }
-        Tip { visible: window.narrow && railButton.hovered; text: railButton.text }
     }
 
     ColumnLayout {
@@ -285,17 +283,16 @@ ApplicationWindow {
         anchors.bottom: parent.bottom
         anchors.topMargin: 20
         anchors.bottomMargin: 16
-        width: window.narrow ? 68 : Math.min(202, Math.round(window.width * 0.18))
+        width: Math.min(202, Math.round(window.width * 0.18))
         spacing: 4
         RowLayout {
-            Layout.leftMargin: window.narrow ? 18 : 20
+            Layout.leftMargin: 16
             Layout.bottomMargin: 20
             spacing: 10
             AppMark { Layout.preferredWidth: 32; Layout.preferredHeight: 32 }
             Text {
-                visible: !window.narrow
                 text: "dfAmmo"
-                font.pixelSize: 18
+                font.pixelSize: window.narrow ? 16 : 18
                 font.weight: Font.DemiBold
                 color: Theme.text
             }
