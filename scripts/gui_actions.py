@@ -127,18 +127,20 @@ class ActionsMixin:
 
     def _wegame_steps(self):
         """Shared actions and messages for single-step and continuous execution."""
-        client, cfg, window = self.workflow.wegame, self.config, self.bound_window
+        client, cfg = self.workflow.wegame, self.config
+        # Pass None so WeGame._read() resolves the live main window handle on every step,
+        # rather than reusing a handle captured before the game exited.
         return {
             "wait_wegame": ("等待 WeGame 就绪...",
-                partial(client.wait_ready, window, cfg.wegame_ready_timeout_seconds),
+                partial(client.wait_ready, None, cfg.wegame_ready_timeout_seconds),
                 "WeGame 已显示启动按钮。", "等待 WeGame 启动按钮", 0),
-            "click_more": ("打开 WeGame 更多菜单...", partial(client.more, window),
+            "click_more": ("打开 WeGame 更多菜单...", partial(client.more, None),
                 "更多菜单已打开。", "打开更多菜单", 0),
-            "assets_manage": ("打开游戏资源包管理...", partial(client.open_manager, window),
+            "assets_manage": ("打开游戏资源包管理...", partial(client.open_manager, None),
                 "已打开资源包管理。", "打开资源包管理", 0),
             "delete_map": (f"查找{cfg.map_name}资源包…", partial(client.delete_map, cfg),
                 "删除确认弹窗已消失，资源包管理器已关闭。", f"删除{cfg.map_name}", 0),
-            "restart_game": ("重新启动游戏...", partial(client.launch, window),
+            "restart_game": ("重新启动游戏...", partial(client.launch, None),
                 "已点击 WeGame 启动按钮。", "重新启动游戏", 0),
         }
 

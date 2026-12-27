@@ -95,11 +95,18 @@ class WindowBinder:
 
 
     def find_wegame(self) -> BoundWindow | None:
-        matches = [w for w in self._window_candidates(title="WeGame", class_name="CefTopWindow", include_hidden=True)
-                   if w.title == "WeGame" and w.process_name.lower() == "browser.exe"]
+        # After game mode exits WeGame rebuilds its CefTopWindow with an empty title first,
+        # then sets "WeGame" once the CEF document loads. Accept both, never tiny popups.
+        matches = [w for w in self._window_candidates(class_name="CefTopWindow", include_hidden=True)
+                   if w.title in ("WeGame", "") and w.process_name.lower() == "browser.exe"
+                   and (w.right - w.left) >= 640 and (w.bottom - w.top) >= 480]
         if len(matches) > 1:
-            matches = [w for w in matches if win32gui.IsWindowVisible(w.handle)]
-        return matches[0] if len(matches) == 1 else None
+            named = [w for w in matches if w.title == "WeGame"]
+            if len(named) == 1:
+                matches = named
+            else:
+                matches = [w for w in matches if win32gui.IsWindowVisible(w.handle)] or matches
+        return matches[0] if matches else None
 
     def find_battle_report(self) -> BoundWindow | None:
         title = "EOG_SUMMARIZE_WINDOW"

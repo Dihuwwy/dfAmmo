@@ -174,7 +174,13 @@ def documents(hwnd, title, check):
                         if not win32gui.IsWindow(host):
                             continue
                         raise
-                    docs.extend(n for n in root.walk() if n.kind == 50030 and n.name == title and not n.offscreen)
+                    matched_docs = [n for n in root.walk() if n.kind == 50030 and n.name == title and not n.offscreen]
+                    if not matched_docs:
+                        # Newly rebuilt windows may expose a Document whose title is not set yet;
+                        # accept a top-level document root and let callers verify page text.
+                        matched_docs = [n for n in root.children if n.kind == 50030 and not n.offscreen] or (
+                            [root] if root.kind == 50030 and not root.offscreen else [])
+                    docs.extend(matched_docs)
             # A newly requested AX tree may first expose an empty Document shell; wait briefly until
             # Chromium publishes its children before handing the snapshot to callers.
             if any(sum(1 for _ in d.walk()) >= 10 for d in docs) or time.monotonic() >= wake_deadline:

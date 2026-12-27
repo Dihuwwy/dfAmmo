@@ -104,8 +104,8 @@ class WeGame:
 
     def _read(self, window, operation, label, timeout=5, *, manager=False, wait_ready=False):
         """Each attempt owns a fresh raw tree. None means the UI is still loading."""
-        if not manager and not wait_ready:
-            timeout = max(timeout, 20)
+        if not manager:
+            timeout = max(timeout, 30)
         deadline = time.monotonic() + timeout
         recover_at = time.monotonic() + 3
         reason = ""
@@ -114,29 +114,18 @@ class WeGame:
             self.control.check()
             if manager:
                 current = self.binder.find_resource_manager()
-                if not current or (current.handle, current.process_id) != (window.handle, window.process_id):
+                if not current or not window or (current.handle, current.process_id) != (window.handle, window.process_id):
                     raise RuntimeError("资源包管理器窗口已变化，已停止操作。")
-            elif wait_ready:
-                current = window if window.is_alive() else None
-                if not current or not win32gui.IsWindowVisible(current.handle):
-                    current = self.binder.find_wegame() or current
-                if not current:
-                    if time.monotonic() >= deadline:
-                        raise TimeoutError("未找到唯一的 WeGame 主窗口。")
-                    self.control.wait(0.3)
-                    continue
-                window = current
             else:
-                current = window if (window is not None and window.is_alive()) else None
-                if current:
+                # Always prefer the latest live main window handle: WeGame rebuilds its CEF window
+                # after exiting game mode, so a handle captured before the game exited goes stale.
+                current = self.binder.find_wegame()
+                if current is None and window is not None and window.is_alive():
                     try:
                         current = self.binder.resolve(window)
                     except (OSError, RuntimeError):
-                        current = self.binder.find_wegame()
-                else:
-                    current = self.binder.find_wegame()
-                if not current:
-                    # WeGame may still be exiting game mode; poll for its new main window within the step timeout.
+                        current = None
+                if current is None:
                     if time.monotonic() >= deadline:
                         raise TimeoutError(f"{label}超时：等待 WeGame 主窗口恢复后仍未出现。")
                     self.control.wait(0.5)
@@ -158,9 +147,7 @@ class WeGame:
                         if wait_ready:
                             reason = "未识别到启动按钮" if docs[0].find("烽火地带") else "未找到烽火地带"
             except win32gui.error as exc:
-                if not wait_ready or exc.winerror != 1400:
-                    raise
-                reason = "WeGame 正在重建窗口"
+                reason = f"WeGame 窗口重建中：{exc}"
             except OSError as exc:
                 errors += 1
                 if errors >= 3 or time.monotonic() >= deadline:
