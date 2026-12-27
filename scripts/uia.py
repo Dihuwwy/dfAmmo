@@ -2,8 +2,9 @@
 from __future__ import annotations
 
 import ctypes as ct
+import time
 from contextlib import contextmanager
-from ctypes.wintypes import RECT
+from ctypes.wintypes import DWORD, RECT
 from dataclasses import dataclass, field
 from functools import lru_cache
 from uuid import UUID
@@ -27,6 +28,24 @@ def _guid(value):
 _CLSID = _guid("ff48dba4-60ef-4201-aa87-54103eef594e")
 _AUTOMATION = _guid("30cbe57d-d9d0-452a-ab13-7ac5ac4825ee")
 _INVOKE = _guid("fb377fbe-4e87-4855-9517-9e8450135a07")
+_OLEACC = ct.OleDLL("oleacc")
+_OLEACC.AccessibleObjectFromWindow.argtypes = (Ptr, DWORD, ct.c_void_p, ct.POINTER(Ptr))
+_OLEACC.AccessibleObjectFromWindow.restype = ct.c_long
+_IID_IACCESSIBLE = _guid("618736e0-3c3d-11cf-810c-00aa00389b71")
+_OBJID_CLIENT = DWORD(0xFFFFFFFC)
+
+
+def _wake_ax(host):
+    """Ask Chromium for an MSAA object so it builds its DOM accessibility tree.
+
+    Without this, a freshly started WeGame process returns an empty Document with
+    no children from UIA until an assistive client has queried it via oleacc.
+    """
+    ptr = Ptr()
+    hr = _OLEACC.AccessibleObjectFromWindow(Ptr(host), _OBJID_CLIENT,
+                                           ct.byref(_IID_IACCESSIBLE), ct.byref(ptr))
+    if hr == 0 and ptr:
+        _call(ptr, 2)  # Release the temporary IAccessible reference
 
 
 @lru_cache(None)
@@ -134,15 +153,29 @@ def documents(hwnd, title, check):
         for prop in (30003, 30005, 30022, 30001):  # type, name, offscreen, bounds
             _call(request, 3, Int(prop))
         docs = []
-        for host in hosts:
-            check()
-            try:
-                root = build(interface(client, 10, Ptr(host), request))  # ElementFromHandleBuildCache
-            except OSError:
+        wake_deadline = time.monotonic() + 2.0
+        while True:
+            for host in hosts:
+                check()
+                if win32gui.IsWindow(host):
+                    _wake_ax(host)
+            docs = []
+            for host in hosts:
+                check()
                 if not win32gui.IsWindow(host):
                     continue
-                raise
-            docs.extend(n for n in root.walk() if n.kind == 50030 and n.name == title and not n.offscreen)
+                try:
+                    root = build(interface(client, 10, Ptr(host), request))  # ElementFromHandleBuildCache
+                except OSError:
+                    if not win32gui.IsWindow(host):
+                        continue
+                    raise
+                docs.extend(n for n in root.walk() if n.kind == 50030 and n.name == title and not n.offscreen)
+            # A newly requested AX tree may first expose an empty Document shell; wait briefly until
+            # Chromium publishes its children before handing the snapshot to callers.
+            if any(sum(1 for _ in d.walk()) >= 10 for d in docs) or time.monotonic() >= wake_deadline:
+                break
+            time.sleep(0.15)
         yield docs
     finally:
         for ptr in reversed(refs):
