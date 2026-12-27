@@ -23,20 +23,32 @@ def _start(doc):
             return box
 
 
+_MENU_LABELS = {MENU, "DLC 管理", "无痕登录", "管理", "助手设置"}
+
+
 def _more(doc):
     start = _start(doc)
     if not start:
         return None
     bar = start.parent
-    for _ in range(3):
+    for _ in range(4):
         if not bar or bar is doc:
             break
-        if start.width < bar.width < 3 * start.width and start.height <= bar.height < 3 * start.height:
-            candidates = [c for c in bar.children if c.kind == GROUP and not c.offscreen
-                          and c.rect.left >= start.rect.right and 0.6 * start.height < c.width < 1.8 * start.height
-                          and 0.65 * c.width < c.height < 1.5 * c.width and not any(n.name for n in c.walk())]
-            if len(candidates) == 1:
-                return candidates[0]
+        candidates = [c for c in bar.children if c.kind == GROUP and not c.offscreen
+                      and c.rect.left >= start.rect.right and 0.5 * start.height < c.width < 2 * start.height
+                      and 0.5 * c.width < c.height < 1.6 * c.width
+                      and not any(n.name and n.name not in _MENU_LABELS for n in c.walk())]
+        if candidates:
+            target = candidates[-1]
+            # The outer wrapper div's Invoke() is a no-op in WeGame; invoke the inner content node.
+            while True:
+                inner = next((c for c in target.children if c.kind == GROUP and not c.offscreen
+                              and not c.name and c.width >= 0.7 * target.width
+                              and c.height >= 0.7 * target.height), None)
+                if not inner:
+                    break
+                target = inner
+            return target
         bar = bar.parent
 
 
