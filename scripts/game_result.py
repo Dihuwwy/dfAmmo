@@ -283,11 +283,11 @@ def confirm_notices_and_enter_lobby(workflow, template_path, confirm_path, thres
         if elapsed_unknown >= 2.0 and now - last_recovery_keys >= 6.0 and now - last_notice_click >= 3.0:
             try:
                 window = _active_game_window(workflow) or window
-                workflow.keyboard.press(win32con.VK_SPACE, repeat=2, interval=0.3, window_handle=window.handle)
+                workflow.keyboard.press(win32con.VK_SPACE, repeat=1, interval=0.2, window_handle=window.handle)
                 workflow.control.wait(0.3)
                 workflow.keyboard.press(win32con.VK_TAB, repeat=1, interval=0.2, window_handle=window.handle)
                 last_recovery_keys = now
-                workflow.report_progress("第四阶段：当前为活动/过渡页面，已发送空格与 Tab 跳过前往大厅。")
+                workflow.report_progress("第四阶段：当前为活动/过渡页面，已发送一次空格与 Tab 跳过前往大厅。")
                 workflow.control.wait(1.5)
                 continue
             except TRANSIENT_ERRORS as exc:
