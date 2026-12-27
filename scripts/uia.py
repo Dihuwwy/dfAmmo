@@ -123,9 +123,14 @@ def documents(hwnd, title, check):
                 node.children.append(build(interface(children, 4, Int(i)), node))
         return node
 
-    def pages(root):
-        visible = [n for n in root.walk() if n.kind == 50030 and not n.offscreen
+    trace = [] if hosts else ["未找到网页子窗口"]
+
+    def pages(root, source):
+        nodes = list(root.walk())
+        documents = [n for n in nodes if n.kind == 50030]
+        visible = [n for n in documents if not n.offscreen
                    and any(c.name and not c.offscreen for child in n.children for c in child.walk())]
+        trace.append(f"{source} {len(nodes)} 节点，文档 {len(documents)}，可读 {len(visible)}")
         return [n for n in visible if n.name == title] or [
             n for n in visible if n is root or n.parent is root]
 
@@ -148,22 +153,26 @@ def documents(hwnd, title, check):
                 try:
                     snapshot = interface(client, 10, Ptr(host), request)  # ElementFromHandleBuildCache
                     if snapshot:
-                        docs.extend(pages(build(snapshot)))
+                        docs.extend(pages(build(snapshot), f"网页窗口 {host}"))
+                    else:
+                        trace.append(f"网页窗口 {host} 快照为空")
                 except OSError:
                     if win32gui.IsWindow(host):
                         raise
+                    trace.append(f"网页窗口 {host} 已失效")
             # A renderer can still be an empty pane after leaving game mode.
             # Walk the live parent before requesting a fresh full-window snapshot.
-            from_parent = not docs
-            if from_parent:
+            if not docs:
                 check()
                 window = interface(client, 6, Ptr(hwnd))  # ElementFromHandle
                 if window:
                     child = interface(walker, 4, window)  # GetFirstChildElement
                     if child:
                         free_string(_read(child, 23, Ptr))  # CurrentName, uncached
-                    docs = pages(build(interface(window, 9, request)))  # BuildUpdatedCache
-        yield docs, from_parent
+                    docs = pages(build(interface(window, 9, request)), "主窗口")  # BuildUpdatedCache
+                else:
+                    trace.append("未获取到主窗口 UIA 元素")
+        yield docs, " → ".join(trace)
     finally:
         for ptr in reversed(refs):
             _call(ptr, 2)  # Release before leaving this COM apartment

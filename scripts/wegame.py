@@ -26,6 +26,20 @@ def _start(doc):
             return box
 
 
+def _start_reason(doc):
+    if not doc.find("烽火地带"):
+        return "未找到烽火地带"
+    if doc.find("清理中"):
+        return "WeGame 正在清理资源"
+    text = next((n for n in doc.walk() if n.name.strip() == "启动"), None)
+    if not text:
+        return "详情页中没有启动控件"
+    box = text if text.kind == BUTTON else text.parent
+    return (f"启动控件未通过筛选：类型={text.kind}，不可见={text.offscreen}，"
+            f"宽={text.width}，容器={box.kind if box else '无'}"
+            + (f" {box.width}×{box.height}，不可见={box.offscreen}" if box else ""))
+
+
 _MENU_LABELS = {MENU, "DLC 管理", "无痕登录", "管理", "助手设置"}
 
 
@@ -106,12 +120,28 @@ class WeGame:
         """Each attempt owns a fresh raw tree. None means the UI is still loading."""
         if not manager:
             timeout = max(timeout, 30)
-        deadline = time.monotonic() + timeout
-        report_at = time.monotonic() + 3
-        reason = ""
-        errors = 0
+        started = time.monotonic()
+        deadline = started + timeout
+        attempts = errors = 0
+        last_handle = last_state = None
+        last_report = started
+
+        def report(message, *, force=False):
+            nonlocal last_state, last_report
+            now = time.monotonic()
+            state = (last_handle, message)
+            if not force and last_state and now - last_report < (10 if state == last_state else 1):
+                return
+            last_state, last_report = state, now
+            self.workflow.report_progress(
+                f"[UIA] {label} · 第{attempts}次 · {now - started:.1f}s | {message}"
+                + (f" | {trace}" if trace else ""))
+
         while True:
             self.control.check()
+            attempts += 1
+            trace = ""
+            reason = "等待目标控件"
             if manager:
                 current = self.binder.find_resource_manager()
                 if not current or not window or (current.handle, current.process_id) != (window.handle, window.process_id):
@@ -126,42 +156,51 @@ class WeGame:
                     except (OSError, RuntimeError):
                         current = None
                 if current is None:
-                    if time.monotonic() >= deadline:
+                    last_handle = None
+                    expired = time.monotonic() >= deadline
+                    report("未找到唯一的 WeGame 主窗口", force=expired)
+                    if expired:
                         raise TimeoutError(f"{label}超时：等待 WeGame 主窗口恢复后仍未出现。")
                     self.control.wait(0.5)
                     continue
                 window = current
             try:
-                if win32gui.IsIconic(current.handle) or (not manager and not win32gui.IsWindowVisible(current.handle)):
+                restore = win32gui.IsIconic(current.handle) or (not manager and not win32gui.IsWindowVisible(current.handle))
+                if current.handle != last_handle:
+                    last_handle = current.handle
+                    self.workflow.report_progress(
+                        f"[UIA] {label} | 窗口={last_handle}，PID={current.process_id}，"
+                        f"限时 {timeout:g}s" + ("，正在恢复窗口" if restore else ""))
+                if restore:
                     win32gui.ShowWindow(current.handle, win32con.SW_RESTORE)
                     self.control.wait(0.3)
                 title = "资源包管理" if manager else "WeGame"
-                with documents(current.handle, title, self.control.check) as (docs, from_parent):
-                    if not manager:
-                        reason = "网页和主窗口均未读到 UIA 页面" if not docs else "未定位到三角洲行动详情页"
-                        docs = [d for d in docs if d.find("三角洲行动") and
-                                (d.find("烽火地带") or d.find("首页", BUTTON))]
-                        if len(docs) > 1:
+                with documents(current.handle, title, self.control.check) as (docs, trace):
+                    if len(docs) != 1:
+                        reason = f"匹配到 {len(docs)} 个{title}页面"
+                    if not manager and docs:
+                        matched = [d for d in docs if d.find("三角洲行动") and
+                                   (d.find("烽火地带") or d.find("首页", BUTTON))]
+                        if not matched:
+                            reason = "未定位到详情页：" + "，".join(
+                                f"{name}={'有' if any(d.find(name, kind) for d in docs) else '无'}"
+                                for name, kind in (("三角洲行动", 50020), ("首页", BUTTON), ("烽火地带", 50020)))
+                        elif len(matched) > 1:
                             reason = "识别到多个三角洲行动页面"
+                        docs = matched
                     if len(docs) == 1:
                         doc = docs[0]
                         result = operation(doc)
                         if result is not None:
-                            if from_parent:
-                                self.workflow.report_progress(f"{label}：已通过主窗口 UIA 读取页面。")
+                            report("完成", force=True)
                             return result
-                        if wait_ready:
-                            if not doc.find("烽火地带"):
-                                reason = "未找到烽火地带"
-                            elif doc.find("清理中"):
-                                reason = "WeGame 正在清理资源"
-                            else:
-                                reason = "已读到游戏详情页，未识别到启动按钮"
+                        reason = _start_reason(doc) if wait_ready else "等待目标控件"
                     errors = 0
             except win32gui.error as exc:
-                reason = f"WeGame 窗口重建中：{exc}"
+                reason = f"窗口调用失败：{exc}"
             except OSError as exc:
                 errors += 1
+                report(f"连续异常 {errors}/3：{exc}", force=True)
                 if errors >= 3 or time.monotonic() >= deadline:
                     raise RuntimeError(f"{label}失败，请检查 WeGame 权限和窗口状态：{exc}") from exc
                 self.control.wait(0.5)
@@ -169,16 +208,11 @@ class WeGame:
             except RuntimeError as exc:
                 # Transient UI refresh (e.g. '清理中' -> '启动') or a container without InvokePattern.
                 # Keep polling until the deadline instead of aborting the whole step.
-                if time.monotonic() >= deadline:
-                    raise TimeoutError(f"{label}超时：{exc}") from None
                 reason = str(exc)
-            if time.monotonic() >= deadline:
-                if wait_ready:
-                    raise TimeoutError(f"{label}超时：{reason}（窗口 {current.handle}）。")
-                raise TimeoutError(f"{label}超时，请确认 WeGame 已打开三角洲行动详情页且权限一致。")
-            if wait_ready and time.monotonic() >= report_at:
-                report_at = float("inf")
-                self.workflow.report_progress(f"{reason}（窗口 {current.handle}），继续等待。")
+            expired = time.monotonic() >= deadline
+            report(reason, force=expired)
+            if expired:
+                raise TimeoutError(f"{label}超时：{reason}（窗口 {current.handle}）。")
             self.control.wait(0.3 if manager else 0.1)
 
     def _invoke(self, node):
