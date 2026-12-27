@@ -25,8 +25,9 @@ T.CheckBox {
         Glyph {
             anchors.centerIn: parent
             code: ""
-            font.pixelSize: 11
-            color: Theme.onPrimary
+            font.pixelSize: 12
+            font.weight: Font.DemiBold
+            color: control.enabled ? Theme.card : Theme.textMuted
             scale: control.checked ? 1 : 0
             Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutBack } }
         }

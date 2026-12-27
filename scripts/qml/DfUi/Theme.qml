@@ -5,7 +5,6 @@ import QtQuick
 // borders, so edges stay even at fractional display scales.
 QtObject {
     property bool dark: false
-    readonly property color onPrimary: card
     readonly property color track: dark ? "#66666D" : "#C2C2C9"
     readonly property color stepFill: dark ? "#2C2C2F" : "#F7F7F8"
     readonly property color window: dark ? "#18181A" : "#F6F6F7"
