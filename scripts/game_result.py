@@ -4,10 +4,11 @@ import time
 from dataclasses import replace
 from pathlib import Path
 
+import cv2
+import numpy as np
 import win32con
 import win32gui
 
-from scripts.game_navigation import step_by_key
 from scripts.element_locator import ElementPosition
 from scripts.window_binding import BoundWindow
 
@@ -63,19 +64,20 @@ def _screen_shows(workflow, paths, threshold):
     return None
 
 
-def _find_green_button(source, window):
-    """Locate a Delta Force dialog primary button by its bright-green rectangular border.
+def _notice_button(workflow, source, window, notice, confirm_path, threshold):
+    """Only accept buttons inside the confirmation area of a known notice."""
+    region = notice_confirmation_region(notice, window)
+    if region.right <= region.left or region.bottom <= region.top:
+        return None
+    crop = source[region.top - window.top:region.bottom - window.top,
+                  region.left - window.left:region.right - window.left]
+    confirm = workflow.locator.match_in_source(crop, confirm_path, region, threshold)
+    if confirm.matched:
+        return replace(confirm.position, width=0, height=0)
 
-    Button labels vary ('确定', '仍要继续', ...), so template matching the text misses them.
-    All primary confirm buttons share the green border frame with a ~5:1 aspect ratio.
-    Sizes are derived relative to the captured frame, independent of resolution or DPI.
-    """
-    import cv2
-    import numpy as np
-
+    # Alternate captions share the same border. Reject ambiguous button groups.
     height, width = source.shape[:2]
-    hsv = cv2.cvtColor(source, cv2.COLOR_BGR2HSV)
-    mask = cv2.inRange(hsv, np.array([65, 150, 85]), np.array([92, 255, 255]))
+    mask = cv2.inRange(cv2.cvtColor(crop, cv2.COLOR_BGR2HSV), (65, 150, 85), (92, 255, 255))
     k = max(9, int(width * 0.006))
     mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((5, k), np.uint8))
     mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((max(3, k // 2), 5), np.uint8))
@@ -89,15 +91,8 @@ def _find_green_button(source, window):
             continue
         if not (2.5 <= ratio <= 7.5):
             continue
-        # Prefer buttons in the lower half (confirm dialog buttons sit near the bottom).
-        cy_rel = (y + bh / 2) / height
-        score = cy_rel - abs(ratio - 5.0) * 0.05
-        candidates.append((score, ElementPosition(width=x + bw // 2, height=bh,
-                                                  x=window.left + x + bw // 2, y=window.top + y + bh // 2)))
-    if not candidates:
-        return None
-    candidates.sort(key=lambda item: item[0], reverse=True)
-    return candidates[0][1]
+        candidates.append(ElementPosition(region.left + x + bw // 2, region.top + y + bh // 2))
+    return candidates[0] if len(candidates) == 1 else None
 
 
 def _forget(progress, *names):
@@ -111,50 +106,6 @@ def _mark_keys_sent(progress, name, sequence):
     for index, (_, repeat) in enumerate(sequence):
         for number in range(repeat):
             progress.completed[(name, index, number)] = None
-
-
-def wait_for_reconnect_notice(workflow, template_path: Path, confirm_path: Path,
-                             threshold: float, timeout: float) -> bool:
-    """Recognize the notice, then click its associated confirmation command."""
-    for path in (template_path, confirm_path):
-        if not path.is_file():
-            raise FileNotFoundError(f"缺少第四阶段识别模板：{path.name}")
-    deadline = time.monotonic() + timeout
-    best_confidence = 0.0
-    active_handle = None
-    while time.monotonic() < deadline:
-        workflow.control.check()
-        try:
-            window = _active_game_window(workflow)
-            if window is not None:
-                if window.handle != active_handle:
-                    active_handle = window.handle
-                    workflow.report_progress(f"第四阶段已绑定游戏窗口：handle={window.handle}")
-                result = workflow.locator.match_by_image(template_path, window, threshold)
-                best_confidence = max(best_confidence, result.position.confidence)
-                confirmation = None
-                if result.matched:
-                    region = notice_confirmation_region(result.position, window)
-                    if region.right > region.left and region.bottom > region.top:
-                        confirmation = workflow.locator.match_by_image(confirm_path, region, threshold)
-                if confirmation is not None and confirmation.matched:
-                    workflow.control.check()
-                    workflow.clicker.click(replace(confirmation.position, width=0, height=0), window.handle)
-                    workflow.report_progress(
-                        f"已识别成功大退标志：存在未下载的资源，无法重连入局。"
-                        f"相似度={result.position.confidence:.3f}；"
-                        f"已点击确认：x={confirmation.position.x}, y={confirmation.position.y}"
-                    )
-                    return True
-        except TRANSIENT_ERRORS as exc:
-            active_handle = None
-            workflow.report_progress(f"第四阶段等待游戏窗口就绪：{exc}")
-        workflow.control.wait(min(0.7, max(0, deadline - time.monotonic())))
-    workflow.report_progress(
-        f"第四阶段识别或确认按钮等待超时（{timeout:g}秒），结果未确认，未据此判定死亡；"
-        f"最高相似度={best_confidence:.3f}"
-    )
-    return False
 
 
 def _wait_for_game_ui(workflow, template_paths, threshold, timeout):
@@ -191,9 +142,6 @@ def _has_tab_start_hint(source):
     Only the small white Tab keycap frame is matched (not the dynamic 3D scene),
     sized relative to the frame so it works at any resolution or DPI.
     """
-    import cv2
-    import numpy as np
-
     height, width = source.shape[:2]
     x0, x1 = int(width * 0.44), int(width * 0.56)
     y0, y1 = int(height * 0.90), int(height * 0.95)
@@ -230,12 +178,11 @@ def confirm_notices_and_enter_lobby(workflow, template_path, confirm_path, thres
     mode_threshold = max(threshold, 0.90)
     deadline = time.monotonic() + timeout
 
-    last_notice_click = 0.0
-    last_mode_click = 0.0
-    last_recovery_keys = 0.0
+    activity_path = directory / "df_activity_skip.png"
+    last_notice_click = last_mode_click = last_tab = float("-inf")
+    activity_skipped = False
     unknown_since = None
-    unknown_hits = 0
-    last_log_state = ""
+    prompted = False
     best_conf = 0.0
 
     while True:
@@ -243,12 +190,6 @@ def confirm_notices_and_enter_lobby(workflow, template_path, confirm_path, thres
         now = time.monotonic()
         if now >= deadline:
             break
-
-        # 1. Lobby already reached -> done.
-        seen_lobby = _screen_shows(workflow, lobby_paths, threshold)
-        if seen_lobby:
-            workflow.report_progress(f"第四阶段已进入烽火大厅：{seen_lobby}，本步完成。")
-            return True
 
         try:
             window = _active_game_window(workflow)
@@ -261,29 +202,26 @@ def confirm_notices_and_enter_lobby(workflow, template_path, confirm_path, thres
             workflow.control.wait(0.7)
             continue
 
-        # 2. Missing-resource notice -> click its green confirm button.
+        # A modal can leave the lobby visible underneath it.
         notice = workflow.locator.match_in_source(source, template_path, window, threshold)
         best_conf = max(best_conf, notice.position.confidence)
-        if notice.matched and now - last_notice_click >= 3.0:
-            region = notice_confirmation_region(notice.position, window)
-            left = max(0, region.left - window.left)
-            top = max(0, region.top - window.top)
-            right = min(source.shape[1], region.right - window.left)
-            bottom = min(source.shape[0], region.bottom - window.top)
-            if right > left and bottom > top:
-                cropped = source[top:bottom, left:right]
-                confirm = workflow.locator.match_in_source(cropped, confirm_path, region, threshold)
-                if confirm.matched:
-                    workflow.control.check()
-                    workflow.clicker.click(replace(confirm.position, width=0, height=0), window.handle)
+        if notice.matched:
+            unknown_since = None
+            if now - last_notice_click >= 3.0:
+                button = _notice_button(workflow, source, window, notice.position, confirm_path, threshold)
+                if button:
+                    workflow.clicker.click(button, window.handle)
                     last_notice_click = now
-                    unknown_since = None
-                    workflow.report_progress(
-                        f"第四阶段：已识别未下载资源提示并点击确认（相似度={notice.position.confidence:.3f}）。")
-                    workflow.control.wait(1.0)
-                    continue
+                    workflow.report_progress("第四阶段：已确认无法重连提示。")
+            workflow.control.wait(0.5)
+            continue
 
-        # 3. Mode picker screen -> click 烽火地带 card (never Tab here, Tab switches top category).
+        for path in lobby_paths:
+            if path.is_file() and workflow.locator.match_in_source(source, path, window, threshold).matched:
+                workflow.report_progress(f"第四阶段已进入烽火大厅：{path.name}。")
+                return True
+
+        # Mode picker screen -> click 烽火地带 card (never Tab here, Tab switches top category).
         mode_match = workflow.locator.match_in_source(source, mode_path, window, mode_threshold)
         best_conf = max(best_conf, mode_match.position.confidence)
         if mode_match.matched:
@@ -299,46 +237,33 @@ def confirm_notices_and_enter_lobby(workflow, template_path, confirm_path, thres
                 workflow.control.wait(0.5)
             continue
 
-        # 4. 特勤处 3D scene (static bottom-center Tab keycap): press Tab to open lobby menu.
+        if (not activity_skipped and activity_path.is_file()
+                and workflow.locator.match_in_source(source, activity_path, window, threshold).matched):
+            workflow.keyboard.press(win32con.VK_SPACE, window_handle=window.handle)
+            activity_skipped = True
+            unknown_since = None
+            workflow.report_progress("第四阶段：已识别活动页提示，按空格跳过。")
+            workflow.control.wait(1.5)
+            continue
+
+        # 特勤处 3D scene (static bottom-center Tab keycap): press Tab to open lobby menu.
         if _has_tab_start_hint(source):
             unknown_since = None
-            if now - last_recovery_keys >= 2.5:
+            if now - last_tab >= 2.5:
                 workflow.control.check()
                 workflow.keyboard.press(win32con.VK_TAB, repeat=1, interval=0.2, window_handle=window.handle)
-                last_recovery_keys = now
+                last_tab = now
                 workflow.report_progress("第四阶段：已进入特勤处场景，按 Tab 打开烽火大厅。")
                 workflow.control.wait(2.0)
             else:
                 workflow.control.wait(0.4)
             continue
 
-        # 5. Static activity page (not lobby, not notice, not mode picker, not 特勤处):
-        # press Space ONCE to skip it; the next iteration handles the 特勤处 Tab step above.
         if unknown_since is None:
             unknown_since = now
-        elapsed_unknown = now - unknown_since
-        if elapsed_unknown >= 1.5 and now - last_recovery_keys >= 3.0 and now - last_notice_click >= 3.0:
-            try:
-                window = _active_game_window(workflow) or window
-                workflow.keyboard.press(win32con.VK_SPACE, repeat=1, interval=0.2, window_handle=window.handle)
-                last_recovery_keys = now
-                workflow.report_progress("第四阶段：当前为活动页面，按一次空格跳过。")
-                workflow.control.wait(1.5)
-                continue
-            except TRANSIENT_ERRORS as exc:
-                workflow.report_progress(f"第四阶段发送跳过按键暂失败：{exc}")
-
-        # 2b. Generic green primary dialog button ('仍要继续', '确定', etc.) when not a known screen.
-        if now - last_recovery_keys >= 5.0:
-            green = _find_green_button(source, window)
-            if green is not None and now - last_notice_click >= 3.0:
-                workflow.control.check()
-                workflow.clicker.click(green, window.handle)
-                last_notice_click = now
-                unknown_since = None
-                workflow.report_progress("第四阶段：识别到绿色弹窗确认按钮（如仍要继续/确定），已点击。")
-                workflow.control.wait(1.2)
-                continue
+        elif not prompted and now - unknown_since >= 5:
+            workflow.report_progress("正在等待可识别的游戏画面。如有活动页，请手动跳过。")
+            prompted = True
         workflow.control.wait(min(0.5, max(0.05, deadline - time.monotonic())))
 
     workflow.report_progress(
@@ -426,26 +351,11 @@ def enter_warehouse_and_confirm(workflow, notice_path, confirm_path, threshold, 
                 source = workflow.locator.grab_window_bgr(window)
                 notice = workflow.locator.match_in_source(source, notice_path, window, threshold)
                 if notice.matched:
-                    region = notice_confirmation_region(notice.position, window)
-                    if region.right > region.left and region.bottom > region.top:
-                        cropped = source[region.top - window.top:region.bottom - window.top,
-                                         region.left - window.left:region.right - window.left]
-                        confirmation = workflow.locator.match_in_source(cropped, confirm_path, region, threshold)
-                        click_pos = None
-                        if confirmation.matched:
-                            click_pos = replace(confirmation.position, width=0, height=0)
-                        else:
-                            fallback = _find_green_button(source, window)
-                            if fallback is not None and abs(fallback.y - notice.position.y) < notice.height * 6:
-                                click_pos = fallback
-                        if click_pos is not None:
-                            workflow.control.check()
-                            workflow.progress.run("warehouse_confirm", lambda: workflow.clicker.click(
-                                click_pos, window.handle))
-                            workflow.report_progress(
-                                f"已识别仓库提示并点击确认：x={confirmation.position.x}, "
-                                f"y={confirmation.position.y}, confidence={confirmation.position.confidence:.3f}")
-                            return
+                    button = _notice_button(workflow, source, window, notice.position, confirm_path, threshold)
+                    if button:
+                        workflow.progress.run("warehouse_confirm", lambda: workflow.clicker.click(button, window.handle))
+                        workflow.report_progress(f"已确认仓库提示：x={button.x}, y={button.y}")
+                        return
         except TRANSIENT_ERRORS as exc:
             last_error = str(exc)
         workflow.control.wait(min(0.7, max(0, deadline - time.monotonic())))
