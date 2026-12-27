@@ -14,6 +14,12 @@ ApplicationWindow {
     onSemiAutoChanged: if (semiAuto && expandedStage && expandedStage.number > 4) expandedStage = null
 
     title: ui.windowTitle
+    flags: Qt.Window | Qt.FramelessWindowHint | Qt.WindowSystemMenuHint | Qt.WindowMinMaxButtonsHint
+    readonly property bool maximized: visibility === Window.Maximized
+    function toggleMaximized() {
+        if (maximized) showNormal()
+        else showMaximized()
+    }
     width: 1000
     height: 640
     minimumWidth: 820
@@ -28,10 +34,55 @@ ApplicationWindow {
         flickable.contentY = Math.max(0, flickable.contentHeight - flickable.height)
     }
 
+    Repeater {
+        model: [Qt.LeftEdge, Qt.RightEdge, Qt.TopEdge, Qt.BottomEdge,
+                Qt.TopEdge | Qt.LeftEdge, Qt.TopEdge | Qt.RightEdge,
+                Qt.BottomEdge | Qt.LeftEdge, Qt.BottomEdge | Qt.RightEdge]
+        MouseArea {
+            required property int modelData
+            readonly property bool side: (modelData & (Qt.LeftEdge | Qt.RightEdge)) !== 0
+            readonly property bool endEdge: (modelData & (Qt.TopEdge | Qt.BottomEdge)) !== 0
+            readonly property int grip: side && endEdge ? 9 : 5
+            visible: !window.maximized
+            z: 10
+            width: side ? grip : parent.width
+            height: endEdge ? grip : parent.height
+            x: (modelData & Qt.RightEdge) ? parent.width - width : 0
+            y: (modelData & Qt.BottomEdge) ? parent.height - height : 0
+            cursorShape: !side ? Qt.SizeVerCursor : !endEdge ? Qt.SizeHorCursor
+                       : modelData === (Qt.TopEdge | Qt.LeftEdge) || modelData === (Qt.BottomEdge | Qt.RightEdge)
+                         ? Qt.SizeFDiagCursor : Qt.SizeBDiagCursor
+            onPressed: window.startSystemResize(modelData)
+        }
+    }
+
     component SectionTitle: Text {
         color: Theme.text
         font.pixelSize: 14
         font.weight: Font.DemiBold
+    }
+
+    component CaptionButton: T.Button {
+        id: button
+        required property string symbol
+        property bool closeAction: false
+        implicitWidth: 40
+        implicitHeight: 34
+        hoverEnabled: true
+        Accessible.name: text
+        background: Rectangle {
+            radius: 7
+            color: button.closeAction && (button.hovered || button.down) ? "#C42B1C"
+                 : button.down ? Theme.fillPressed
+                 : button.hovered || button.visualFocus ? Theme.fillHover : "transparent"
+            Behavior on color { ColorAnimation { duration: Theme.fast } }
+        }
+        contentItem: Glyph {
+            code: button.symbol
+            font.pixelSize: 11
+            color: button.closeAction && (button.hovered || button.down) ? "white" : Theme.textSecondary
+        }
+        Tip { visible: button.hovered; text: button.text }
     }
 
     component Stage: Item {
@@ -320,6 +371,19 @@ ApplicationWindow {
         Rectangle { width: 1; height: parent.height; color: Theme.line }
     }
 
+    // The controls above this area keep their own clicks and binding drag.
+    MouseArea {
+        width: parent.width
+        height: 68
+        property point origin
+        onPressed: mouse => origin = Qt.point(mouse.x, mouse.y)
+        onPositionChanged: mouse => {
+            if (pressed && Math.hypot(mouse.x - origin.x, mouse.y - origin.y) >= Qt.styleHints.startDragDistance)
+                window.startSystemMove()
+        }
+        onDoubleClicked: window.toggleMaximized()
+    }
+
     ColumnLayout {
         anchors.fill: workspace
         anchors.leftMargin: window.gutter
@@ -373,6 +437,17 @@ ApplicationWindow {
                     visible: bindArea.containsMouse && !bindArea.pressed
                     text: [ui.connTitle, ui.connSubtitle, ui.connTooltip, "拖到 WeGame 窗口即可绑定"].filter(Boolean).join("\n")
                 }
+            }
+            Divider { Layout.leftMargin: 6 }
+            RowLayout {
+                spacing: 0
+                CaptionButton { text: "最小化"; symbol: "\uE921"; onClicked: window.showMinimized() }
+                CaptionButton {
+                    text: window.maximized ? "还原" : "最大化"
+                    symbol: window.maximized ? "\uE923" : "\uE922"
+                    onClicked: window.toggleMaximized()
+                }
+                CaptionButton { text: "关闭"; symbol: "\uE8BB"; closeAction: true; onClicked: window.close() }
             }
         }
 
