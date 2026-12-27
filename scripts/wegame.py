@@ -96,7 +96,7 @@ class WeGame:
                     raise RuntimeError("资源包管理器窗口已变化，已停止操作。")
             else:
                 current = self.binder.resolve(window)
-            if win32gui.IsIconic(current.handle):
+            if win32gui.IsIconic(current.handle) or (not manager and not win32gui.IsWindowVisible(current.handle)):
                 win32gui.ShowWindow(current.handle, win32con.SW_RESTORE)
                 self.control.wait(0.3)
             try:

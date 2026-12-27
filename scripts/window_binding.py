@@ -67,11 +67,11 @@ class WindowBinder:
 
         return self.bind_by_handle(handle)
 
-    def _window_candidates(self, process_id=None, title="", class_name="") -> list[BoundWindow]:
+    def _window_candidates(self, process_id=None, title="", class_name="", *, include_hidden=False) -> list[BoundWindow]:
         candidates = []
         def collect(handle, _):
             try:
-                if not win32gui.IsWindowVisible(handle):
+                if not include_hidden and not win32gui.IsWindowVisible(handle):
                     return True
                 if process_id is not None and win32process.GetWindowThreadProcessId(handle)[1] != process_id:
                     return True
@@ -95,8 +95,10 @@ class WindowBinder:
 
 
     def find_wegame(self) -> BoundWindow | None:
-        matches = [w for w in self._window_candidates(title="WeGame", class_name="CefTopWindow")
+        matches = [w for w in self._window_candidates(title="WeGame", class_name="CefTopWindow", include_hidden=True)
                    if w.title == "WeGame" and w.process_name.lower() == "browser.exe"]
+        if len(matches) > 1:
+            matches = [w for w in matches if win32gui.IsWindowVisible(w.handle)]
         return matches[0] if len(matches) == 1 else None
 
     def find_battle_report(self) -> BoundWindow | None:
@@ -175,7 +177,11 @@ class WindowBinder:
         if not (bound_window.process_name or bound_window.title):
             raise RuntimeError(f"窗口句柄已失效且缺少重新绑定信息：{bound_window.handle}")
 
-        candidates = [window for window in self._window_candidates() if matches(window)]
+        if bound_window.title == "WeGame" and bound_window.process_name.lower() == "browser.exe":
+            current = self.find_wegame()
+            candidates = [current] if current else []
+        else:
+            candidates = [window for window in self._window_candidates() if matches(window)]
         if not candidates:
             raise RuntimeError(
                 f"暂未找到原绑定窗口：{bound_window.title or '<无标题>'} | "
