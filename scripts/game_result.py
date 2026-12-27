@@ -257,25 +257,12 @@ def confirm_notices_and_enter_lobby(workflow, template_path, confirm_path, thres
                     workflow.control.wait(1.0)
                     continue
 
-        # 2b. Generic green primary dialog button ('仍要继续', '确定', etc.) when no specific template matched.
-        green = _find_green_button(source, window)
-        if green is not None and now - last_notice_click >= 2.5:
-            # Never click buttons in the bottom nav bar on the mode picker itself (mode card handled below).
-            mode_check = workflow.locator.match_in_source(source, mode_path, window, mode_threshold)
-            if not mode_check.matched:
-                workflow.control.check()
-                workflow.clicker.click(green, window.handle)
-                last_notice_click = now
-                unknown_since = None
-                workflow.report_progress("第四阶段：识别到绿色弹窗确认按钮（如仍要继续/确定），已点击。")
-                workflow.control.wait(1.2)
-                continue
-
-        # 3. Mode picker screen -> click 烽火地带 card.
+        # 3. Mode picker screen -> click 烽火地带 card (checked BEFORE generic green buttons).
         mode_match = workflow.locator.match_in_source(source, mode_path, window, mode_threshold)
         best_conf = max(best_conf, mode_match.position.confidence)
         if mode_match.matched:
             unknown_since = None
+            last_recovery_keys = 0.0
             if now - last_mode_click >= 4.0:
                 workflow.control.check()
                 workflow.clicker.click(replace(mode_match.position, width=0, height=0), window.handle)
@@ -287,19 +274,36 @@ def confirm_notices_and_enter_lobby(workflow, template_path, confirm_path, thres
                 workflow.control.wait(0.5)
             continue
 
-        # 4. Unknown/interstitial screen (e.g. loading or activities): do NOT send Tab here because
-        # on the mode picker Tab switches the top category ('常驻' -> '精选'). Only skip via Space.
+        # 4. Non-mode, non-notice, non-lobby screen: activity pages / interstitials.
+        # Use the proven skip sequence (Space x2 + Tab) so activity pages advance to the lobby.
+        # Since mode_match is False above, Tab cannot switch away from '常驻' on the mode picker.
         if unknown_since is None:
             unknown_since = now
         elapsed_unknown = now - unknown_since
-        if elapsed_unknown >= 8.0 and now - last_recovery_keys >= 8.0 and now - last_notice_click >= 3.0:
+        if elapsed_unknown >= 2.0 and now - last_recovery_keys >= 6.0 and now - last_notice_click >= 3.0:
             try:
                 window = _active_game_window(workflow) or window
-                workflow.keyboard.press(win32con.VK_SPACE, repeat=1, interval=0.2, window_handle=window.handle)
+                workflow.keyboard.press(win32con.VK_SPACE, repeat=2, interval=0.3, window_handle=window.handle)
+                workflow.control.wait(0.3)
+                workflow.keyboard.press(win32con.VK_TAB, repeat=1, interval=0.2, window_handle=window.handle)
                 last_recovery_keys = now
-                workflow.report_progress("第四阶段：当前画面未识别出按钮，轻按一次空格尝试跳过过渡页...")
+                workflow.report_progress("第四阶段：当前为活动/过渡页面，已发送空格与 Tab 跳过前往大厅。")
+                workflow.control.wait(1.5)
+                continue
             except TRANSIENT_ERRORS as exc:
                 workflow.report_progress(f"第四阶段发送跳过按键暂失败：{exc}")
+
+        # 2b. Generic green primary dialog button ('仍要继续', '确定', etc.) when not a known screen.
+        if now - last_recovery_keys >= 5.0:
+            green = _find_green_button(source, window)
+            if green is not None and now - last_notice_click >= 3.0:
+                workflow.control.check()
+                workflow.clicker.click(green, window.handle)
+                last_notice_click = now
+                unknown_since = None
+                workflow.report_progress("第四阶段：识别到绿色弹窗确认按钮（如仍要继续/确定），已点击。")
+                workflow.control.wait(1.2)
+                continue
         workflow.control.wait(min(0.5, max(0.05, deadline - time.monotonic())))
 
     workflow.report_progress(
