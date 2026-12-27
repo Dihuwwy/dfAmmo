@@ -136,29 +136,37 @@ def _wait_for_game_ui(workflow, template_paths, threshold, timeout):
     )
 
 
-def _bottom_hint(source):
+def _has_activity_continue(source, prompt):
+    # Reference video: 2560x1440 game area with 80px bars above and below.
     h, w = source.shape[:2]
-    roi = source[int(h * 0.90):int(h * 0.95), int(w * 0.44):int(w * 0.56)]
-    return cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY).astype(np.float32)
-
-
-def _has_space_hint(gray, key, height):
-    # Match the symbol inside the keycap, independent of its brightness.
-    for size in (29, 26, 32):
-        scale = height / 1600 * size / 29
-        glyph = cv2.resize(key, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
-        scores = cv2.matchTemplate(gray, glyph, cv2.TM_CCOEFF_NORMED)
-        if cv2.minMaxLoc(scores)[1] >= 0.85:
-            return True
+    roi = source[int(h * 0.89):int(h * 0.99), int(w * 0.44):int(w * 0.56)]
+    gray = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY).astype(np.float32)
+    for width in {round(prompt.shape[1] * s) for s in (w / 2560, h / 1440, h / 1600)}:
+        height = round(width * prompt.shape[0] / prompt.shape[1])
+        if not (0 < width <= gray.shape[1] and 0 < height <= gray.shape[0]):
+            continue
+        ref = cv2.resize(prompt, (width, height), interpolation=cv2.INTER_AREA)
+        _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(gray, ref, cv2.TM_CCOEFF_NORMED))
+        if score >= 0.78:
+            # Verify “继续” separately so a bright keycap alone cannot trigger Space.
+            split = width // 2
+            text = gray[y:y + height, x + split:x + width]
+            if cv2.matchTemplate(text, ref[:, split:], cv2.TM_CCOEFF_NORMED)[0, 0] >= 0.60:
+                return True
     return False
 
 
-def _has_tab_start_hint(gray, width, height):
+def _has_tab_start_hint(source):
     """Detect the static bottom-center 'Tab 开始游戏' keycap hint in the 特勤处 scene.
 
     Only the small white Tab keycap frame is matched (not the dynamic 3D scene),
     sized relative to the frame so it works at any resolution or DPI.
     """
+    height, width = source.shape[:2]
+    x0, x1 = int(width * 0.44), int(width * 0.56)
+    y0, y1 = int(height * 0.90), int(height * 0.95)
+    roi = source[y0:y1, x0:x1]
+    gray = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
     white = (gray > 200).astype(np.uint8) * 255
     contours, _ = cv2.findContours(white, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     w_exp, h_exp = width * 0.013, height * 0.017
@@ -190,11 +198,10 @@ def confirm_notices_and_enter_lobby(workflow, template_path, confirm_path, thres
     mode_threshold = max(threshold, 0.90)
     deadline = time.monotonic() + timeout
 
-    activity_path = directory / "df_activity_skip.png"
-    space_path = directory / "df_key_space.npy"
-    space_key = np.load(space_path) if space_path.is_file() else None
+    activity_path = directory / "df_activity_continue.npy"
+    activity_prompt = np.load(activity_path) if activity_path.is_file() else None
     last_notice_click = last_mode_click = last_tab = float("-inf")
-    activity_skipped = False
+    activity_presses = 0
     unknown_since = None
     prompted = False
     best_conf = 0.0
@@ -251,20 +258,17 @@ def confirm_notices_and_enter_lobby(workflow, template_path, confirm_path, thres
                 workflow.control.wait(0.5)
             continue
 
-        hint = _bottom_hint(source)
-        space_visible = space_key is not None and _has_space_hint(hint, space_key, source.shape[0])
-        if not space_visible and activity_path.is_file():
-            space_visible = workflow.locator.match_in_source(source, activity_path, window, threshold).matched
-        if space_visible and not activity_skipped:
+        activity = activity_prompt is not None and _has_activity_continue(source, activity_prompt)
+        if activity and activity_presses < 2:
             workflow.keyboard.press(win32con.VK_SPACE, window_handle=window.handle)
-            activity_skipped = True
+            activity_presses += 1
             unknown_since = None
-            workflow.report_progress("第四阶段：已识别活动页提示，按空格跳过。")
+            workflow.report_progress("第四阶段：识别到活动页「继续」，已按空格。")
             workflow.control.wait(1.5)
             continue
 
         # 特勤处 3D scene (static bottom-center Tab keycap): press Tab to open lobby menu.
-        if not space_visible and _has_tab_start_hint(hint, source.shape[1], source.shape[0]):
+        if not activity and _has_tab_start_hint(source):
             unknown_since = None
             if now - last_tab >= 2.5:
                 workflow.control.check()
