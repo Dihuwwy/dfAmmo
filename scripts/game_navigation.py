@@ -274,18 +274,20 @@ class GameNavigator:
                     match_res = res
                     break
 
+            if key == "open_map" and match_res is None:
+                card = self.template_dir / self.selected_map_template
+                threshold = max(self.threshold, 0.90)
+                if card.is_file():
+                    entry = self.locator.find_map_entry(source, self.bound_window, card, threshold)
+                    if entry and not self.locator.matches_map_card(source, card, threshold):
+                        event = self._align_to_step(idx, entry.confidence)
+                        return replace(event, message="大厅保留了其他地图，准备切换。", map_entry=entry)
+
             if match_res is not None:
                 if key in ("start_action", "depart") and self.step_index <= 2:
                     card = self.template_dir / self.selected_map_template
-                    threshold = max(self.threshold, 0.90)
-                    if card.is_file():
-                        if self.locator.matches_map_card(source, card, threshold):
-                            return self._align_to_step(idx, match_res.position.confidence)
-                        entry = self.locator.find_map_entry(
-                            source, self.bound_window, card, match_res.position, threshold)
-                        if entry:
-                            event = self._align_to_step(positions["open_map"], entry.confidence)
-                            return replace(event, message="大厅保留了其他地图，准备切换。", map_entry=entry)
+                    if card.is_file() and self.locator.matches_map_card(source, card, max(self.threshold, 0.90)):
+                        return self._align_to_step(idx, match_res.position.confidence)
                     self.is_paused = True
                     return NavigationEvent(
                         NavigationStatus.PAUSED,

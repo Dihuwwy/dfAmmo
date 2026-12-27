@@ -198,12 +198,11 @@ class ElementLocator:
         score, _ = self._full_match(source, card)
         return score >= threshold
 
-    def find_map_entry(self, source, window, template_path, action, threshold):
-        # Both selected-map captures have a white squad icon above the action bar.
+    def find_map_entry(self, source, window, template_path, threshold):
+        # The squad icon and green action bar stay in place even for 行前备战.
         card = self.get_template(template_path)
-        x, y = action.x - window.left, action.y - window.top
-        left, top = max(0, x - card.shape[1]), max(0, y - card.shape[0] - action.height)
-        region = source[top:y - action.height // 2, left:x]
+        top, left = (size // 2 for size in source.shape[:2])
+        region = source[top:, left:]
         icon_left, icon_top = 17, 15
         icon = card[icon_top:48, icon_left:70]
         if region.shape[0] < icon.shape[0] or region.shape[1] < icon.shape[1]:
@@ -215,8 +214,14 @@ class ElementLocator:
         score, (dx, dy) = self._full_match(white(region), white(icon))
         if score < threshold:
             return None
-        return ElementPosition(window.left + left + dx - icon_left + card.shape[1] // 2,
-                               window.top + top + dy - icon_top + card.shape[0] // 3, score)
+        x, y = dx - icon_left, dy - icon_top
+        width = card.shape[1]
+        # Both templates use a ~495 x 195 map image, with or without the buttons.
+        bar = region[y + 205:y + 235, x:x + width]
+        if bar.size == 0 or cv2.inRange(bar, (70, 140, 0), (210, 255, 100)).mean() < 128:
+            return None
+        return ElementPosition(window.left + left + x + width // 2,
+                               window.top + top + y + 96, score)
 
     def find_fill_teammates(self, source, bound_window, template_path):
         """Find the label from its text strokes, then read the box from its own pixels.
