@@ -145,7 +145,8 @@ ApplicationWindow {
         }
         Layout.fillWidth: true
         clip: openness < 1
-        implicitHeight: header.height + Math.round(openness * (steps.implicitHeight + 10))
+        readonly property int detailHeight: steps.implicitHeight + 10
+        implicitHeight: header.height + Math.round(openness * detailHeight)
 
         T.Button {
             id: header
@@ -166,7 +167,7 @@ ApplicationWindow {
                 ProgressMark { id: marker; status: stage.status }
                 Text {
                     text: stage.title
-                    font.pixelSize: 14
+                    font.pixelSize: 15
                     font.weight: Font.DemiBold
                     color: stage.status === "running" ? Theme.primary : Theme.text
                 }
@@ -327,27 +328,56 @@ ApplicationWindow {
         }
     }
 
-    ColumnLayout {
-        id: rail
-        anchors.left: parent.left
-        anchors.top: parent.top
-        anchors.bottom: parent.bottom
-        anchors.topMargin: 20
-        anchors.bottomMargin: 16
-        width: Math.min(202, Math.round(window.width * 0.18))
-        spacing: 4
+    Item {
+        id: titleBar
+        width: parent.width
+        height: 44
+        MouseArea {
+            anchors.fill: parent
+            property point origin
+            onPressed: mouse => origin = Qt.point(mouse.x, mouse.y)
+            onPositionChanged: mouse => {
+                if (pressed && Math.hypot(mouse.x - origin.x, mouse.y - origin.y) >= Qt.styleHints.startDragDistance)
+                    window.startSystemMove()
+            }
+            onDoubleClicked: window.toggleMaximized()
+        }
         RowLayout {
-            Layout.leftMargin: 16
-            Layout.bottomMargin: 20
-            spacing: 10
-            AppMark { Layout.preferredWidth: 32; Layout.preferredHeight: 32 }
+            anchors.fill: parent
+            anchors.leftMargin: 16
+            anchors.rightMargin: 6
+            spacing: 8
+            AppMark { Layout.preferredWidth: 22; Layout.preferredHeight: 22 }
             Text {
                 text: "dfAmmo"
-                font.pixelSize: window.narrow ? 16 : 18
+                font.pixelSize: 15
                 font.weight: Font.DemiBold
                 color: Theme.text
             }
+            Item { Layout.fillWidth: true }
+            RowLayout {
+                spacing: 0
+                CaptionButton { text: "最小化"; symbol: "\uE921"; onClicked: window.showMinimized() }
+                CaptionButton {
+                    text: window.maximized ? "还原" : "最大化"
+                    symbol: window.maximized ? "\uE923" : "\uE922"
+                    onClicked: window.toggleMaximized()
+                }
+                CaptionButton { text: "关闭"; symbol: "\uE8BB"; closeAction: true; onClicked: window.close() }
+            }
         }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.line }
+    }
+
+    ColumnLayout {
+        id: rail
+        anchors.left: parent.left
+        anchors.top: titleBar.bottom
+        anchors.bottom: parent.bottom
+        anchors.topMargin: 12
+        anchors.bottomMargin: 16
+        width: Math.min(202, Math.round(window.width * 0.18))
+        spacing: 4
         RailAction { text: "概览"; symbol: "\uE80F"; selected: !window.logsOnly; onClicked: window.logsOnly = false }
         RailAction { text: "日志"; symbol: "\uE9D5"; selected: window.logsOnly; onClicked: window.logsOnly = true }
         Item { Layout.fillHeight: true }
@@ -365,32 +395,19 @@ ApplicationWindow {
         id: workspace
         anchors.left: rail.right
         anchors.right: parent.right
-        anchors.top: parent.top
+        anchors.top: titleBar.bottom
         anchors.bottom: parent.bottom
         color: Theme.card
         Rectangle { width: 1; height: parent.height; color: Theme.line }
-    }
-
-    // The controls above this area keep their own clicks and binding drag.
-    MouseArea {
-        width: parent.width
-        height: 68
-        property point origin
-        onPressed: mouse => origin = Qt.point(mouse.x, mouse.y)
-        onPositionChanged: mouse => {
-            if (pressed && Math.hypot(mouse.x - origin.x, mouse.y - origin.y) >= Qt.styleHints.startDragDistance)
-                window.startSystemMove()
-        }
-        onDoubleClicked: window.toggleMaximized()
     }
 
     ColumnLayout {
         anchors.fill: workspace
         anchors.leftMargin: window.gutter
         anchors.rightMargin: window.gutter
-        anchors.topMargin: 18
+        anchors.topMargin: 14
         anchors.bottomMargin: 16
-        spacing: 18
+        spacing: 16
 
         RowLayout {
             Layout.fillWidth: true
@@ -437,17 +454,6 @@ ApplicationWindow {
                     visible: bindArea.containsMouse && !bindArea.pressed
                     text: [ui.connTitle, ui.connSubtitle, ui.connTooltip, "拖到 WeGame 窗口即可绑定"].filter(Boolean).join("\n")
                 }
-            }
-            Divider { Layout.leftMargin: 6 }
-            RowLayout {
-                spacing: 0
-                CaptionButton { text: "最小化"; symbol: "\uE921"; onClicked: window.showMinimized() }
-                CaptionButton {
-                    text: window.maximized ? "还原" : "最大化"
-                    symbol: window.maximized ? "\uE923" : "\uE922"
-                    onClicked: window.toggleMaximized()
-                }
-                CaptionButton { text: "关闭"; symbol: "\uE8BB"; closeAction: true; onClicked: window.close() }
             }
         }
 
@@ -673,8 +679,10 @@ ApplicationWindow {
                         id: stepper
                         width: stepperScroll.availableWidth
                         spacing: 0
-                        readonly property int rowHeight: Math.max(40, Math.min(58, Math.floor(
-                            (stepperScroll.availableHeight - ui.navSteps.length * 28 - 10) / (window.semiAuto ? 4 : 6))))
+                        readonly property int detailHeight: window.expandedStage ? window.expandedStage.detailHeight : 0
+                        property int rowHeight: Math.max(40, Math.min(window.expandedStage ? 54 : 68,
+                            Math.floor((stepperScroll.availableHeight - detailHeight) / (window.semiAuto ? 4 : 6))))
+                        Behavior on rowHeight { NumberAnimation { duration: 190; easing.type: Easing.OutCubic } }
 
                         Stage { number: 1; title: "进图准备" }
                         Stage { number: 2; title: "屏蔽地图"; stepIds: ["rename_pak"] }
