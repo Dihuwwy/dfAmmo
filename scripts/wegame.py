@@ -14,10 +14,13 @@ GROUP, BUTTON = 50026, 50005
 
 
 def _start(doc):
-    text = doc.find("启动")
-    box = text and text.parent
-    if box and box.kind == GROUP and 0 < box.height < doc.height / 4 and text.width <= box.width < doc.width / 2:
-        return box
+    for text in doc.walk():
+        if text.kind not in (50020, BUTTON) or text.name.strip() != "启动" or text.offscreen:
+            continue
+        box = text if text.kind == BUTTON else text.parent
+        if (box and box.kind in (GROUP, BUTTON) and not box.offscreen
+                and 0 < box.height < doc.height / 4 and 0 < text.width <= box.width < doc.width / 2):
+            return box
 
 
 def _more(doc):
@@ -84,9 +87,11 @@ class WeGame:
                 return
         self.workflow.report_progress("战报仍可见，继续操作 WeGame。")
 
-    def _read(self, window, operation, label, timeout=5, *, manager=False):
+    def _read(self, window, operation, label, timeout=5, *, manager=False, wait_ready=False):
         """Each attempt owns a fresh raw tree. None means the UI is still loading."""
         deadline = time.monotonic() + timeout
+        recover_at = time.monotonic() + 3
+        reason = ""
         errors = 0
         while True:
             self.control.check()
@@ -94,19 +99,37 @@ class WeGame:
                 current = self.binder.find_resource_manager()
                 if not current or (current.handle, current.process_id) != (window.handle, window.process_id):
                     raise RuntimeError("资源包管理器窗口已变化，已停止操作。")
+            elif wait_ready:
+                current = window if window.is_alive() else None
+                if not current or not win32gui.IsWindowVisible(current.handle):
+                    current = self.binder.find_wegame() or current
+                if not current:
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError("未找到唯一的 WeGame 主窗口。")
+                    self.control.wait(0.3)
+                    continue
+                window = current
             else:
                 current = self.binder.resolve(window)
-            if win32gui.IsIconic(current.handle) or (not manager and not win32gui.IsWindowVisible(current.handle)):
-                win32gui.ShowWindow(current.handle, win32con.SW_RESTORE)
-                self.control.wait(0.3)
             try:
+                if win32gui.IsIconic(current.handle) or (not manager and not win32gui.IsWindowVisible(current.handle)):
+                    win32gui.ShowWindow(current.handle, win32con.SW_RESTORE)
+                    self.control.wait(0.3)
                 with documents(current.handle, "资源包管理" if manager else "WeGame", self.control.check) as docs:
                     if not manager:
-                        docs = [d for d in docs if d.find("首页", BUTTON) and d.find("三角洲行动")]
+                        reason = "未读到 WeGame 页面" if not docs else "未定位到三角洲行动详情页"
+                        docs = [d for d in docs if d.find("三角洲行动") and
+                                (d.find("烽火地带") or d.find("首页", BUTTON))]
                     if len(docs) == 1:
                         result = operation(docs[0])
                         if result is not None:
                             return result
+                        if wait_ready:
+                            reason = "未识别到启动按钮" if docs[0].find("烽火地带") else "未找到烽火地带"
+            except win32gui.error as exc:
+                if not wait_ready or exc.winerror != 1400:
+                    raise
+                reason = "WeGame 正在重建窗口"
             except OSError as exc:
                 errors += 1
                 if errors >= 3 or time.monotonic() >= deadline:
@@ -114,7 +137,13 @@ class WeGame:
                 self.control.wait(0.5)
                 continue
             if time.monotonic() >= deadline:
+                if wait_ready:
+                    raise TimeoutError(f"{label}超时：{reason}（窗口 {current.handle}）。")
                 raise TimeoutError(f"{label}超时，请确认 WeGame 已打开三角洲行动详情页且权限一致。")
+            if wait_ready and time.monotonic() >= recover_at and current.is_alive():
+                recover_at = float("inf")
+                self.workflow.report_progress(f"{reason}，尝试激活 WeGame 并重新读取。")
+                self.binder.activate(current)
             self.control.wait(0.3 if manager else 0.1)
 
     def _invoke(self, node):
@@ -135,7 +164,7 @@ class WeGame:
             start = _start(doc)
             if start:
                 return self._invoke(start) if action else True
-        return self._read(window, visit, label, timeout)
+        return self._read(window, visit, label, timeout, wait_ready=not action)
 
     def wait_ready(self, window, timeout):
         return self._home(window, False, "等待启动按钮", timeout)
