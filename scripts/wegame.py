@@ -301,7 +301,7 @@ class WeGame:
             doc = doc.parent
         if not box or doc.width <= 0 or doc.height <= 0:
             return
-        manager = self.workflow.binder.find_resource_manager()
+        manager = self.binder.find_resource_manager()
         if not manager:
             return
         hwnd = manager.handle
