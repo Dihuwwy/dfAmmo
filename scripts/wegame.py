@@ -175,7 +175,7 @@ class WeGame:
                     win32gui.ShowWindow(current.handle, win32con.SW_RESTORE)
                     self.control.wait(0.3)
                 title = "资源包管理" if manager else "WeGame"
-                with documents(current.handle, title, self.control.check) as (docs, trace):
+                with documents(current.handle, title, self.control) as (docs, trace):
                     if len(docs) != 1:
                         reason = f"匹配到 {len(docs)} 个{title}页面"
                     if not manager and docs:

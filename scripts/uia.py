@@ -91,14 +91,13 @@ class Node:
 
 
 @contextmanager
-def documents(hwnd, title, check):
-    """Read Chromium's raw subtree in one cache request per renderer on the worker."""
+def documents(hwnd, title, control):
+    """Keep one UIA client alive while Chromium publishes a rebuilt document."""
     hosts = []
     def collect(child, _):
         if win32gui.GetClassName(child) == "Chrome_RenderWidgetHostHWND":
             hosts.append(child)
         return True
-    win32gui.EnumChildWindows(hwnd, collect, None)
 
     refs = []
     def interface(obj, slot, *args):
@@ -109,7 +108,7 @@ def documents(hwnd, title, check):
         return ptr
 
     def build(element, parent=None):
-        check()
+        control.check()
         text = _read(element, 55, Ptr)
         try:
             name = ct.wstring_at(text) if text else ""
@@ -123,7 +122,7 @@ def documents(hwnd, title, check):
                 node.children.append(build(interface(children, 4, Int(i)), node))
         return node
 
-    trace = [] if hosts else ["未找到网页子窗口"]
+    trace = []
 
     def pages(root, source):
         nodes = list(root.walk())
@@ -146,32 +145,37 @@ def documents(hwnd, title, check):
         _call(request, 9, interface(walker, 15))  # put_TreeFilter(walker.Condition)
         for prop in (30003, 30005, 30022, 30001):  # type, name, offscreen, bounds
             _call(request, 3, Int(prop))
+
+        def snapshot(handle, label):
+            control.check()
+            try:
+                element = interface(client, 10, Ptr(handle), request)  # ElementFromHandleBuildCache
+                if element:
+                    return pages(build(element), label)
+                trace.append(f"{label} 快照为空")
+            except OSError:
+                if win32gui.IsWindow(handle):
+                    raise
+                trace.append(f"{label} 已失效")
+            return []
+
         docs = []
-        with physical_coordinates():
-            for host in hosts:
-                check()
-                try:
-                    snapshot = interface(client, 10, Ptr(host), request)  # ElementFromHandleBuildCache
-                    if snapshot:
-                        docs.extend(pages(build(snapshot), f"网页窗口 {host}"))
-                    else:
-                        trace.append(f"网页窗口 {host} 快照为空")
-                except OSError:
-                    if win32gui.IsWindow(host):
-                        raise
-                    trace.append(f"网页窗口 {host} 已失效")
-            # A renderer can still be an empty pane after leaving game mode.
-            # Walk the live parent before requesting a fresh full-window snapshot.
-            if not docs:
-                check()
-                window = interface(client, 6, Ptr(hwnd))  # ElementFromHandle
-                if window:
-                    child = interface(walker, 4, window)  # GetFirstChildElement
-                    if child:
-                        free_string(_read(child, 23, Ptr))  # CurrentName, uncached
-                    docs = pages(build(interface(window, 9, request)), "主窗口")  # BuildUpdatedCache
-                else:
-                    trace.append("未获取到主窗口 UIA 元素")
+        for attempt in range(2):
+            if attempt:
+                control.wait(0.65)
+            if not win32gui.IsWindow(hwnd):
+                break  # Let the caller rebind the main window.
+            hosts.clear()
+            win32gui.EnumChildWindows(hwnd, collect, None)
+            if not hosts:
+                trace.append("未找到网页子窗口")
+            with physical_coordinates():
+                for host in hosts:
+                    docs.extend(snapshot(host, f"网页窗口 {host}"))
+                if not docs:
+                    docs = snapshot(hwnd, "主窗口")
+            if docs:
+                break
         yield docs, " → ".join(trace)
     finally:
         for ptr in reversed(refs):
