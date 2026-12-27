@@ -204,13 +204,10 @@ class Clicker:
         return x, y
 
     def _click_with_send_input(self, x: int, y: int) -> None:
-        """Click in place with zero mouse-delta between down and up.
-
-        Sending MOVE inside the click batch (or moving between down and up) lets even a
-        slight hand tremor turn the click into a drag that UE ignores. Keep the cursor
-        stationary from LEFTDOWN to LEFTLUP and release quickly.
-        """
+        """Correct drift during the hover delay, before pressing the button."""
         self.control.check()
+        if not self._cursor_is_near(x, y):
+            self._move_to_point(x, y)
         self._send_inputs((self._mouse_input(0, 0, MOUSEEVENTF_LEFTDOWN),), x, y)
         try:
             self.control.wait(random.uniform(0.035, 0.065))
