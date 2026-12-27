@@ -107,7 +107,7 @@ class WeGame:
         if not manager:
             timeout = max(timeout, 30)
         deadline = time.monotonic() + timeout
-        recover_at = time.monotonic() + 3
+        report_at = time.monotonic() + 3
         reason = ""
         errors = 0
         while True:
@@ -135,17 +135,29 @@ class WeGame:
                 if win32gui.IsIconic(current.handle) or (not manager and not win32gui.IsWindowVisible(current.handle)):
                     win32gui.ShowWindow(current.handle, win32con.SW_RESTORE)
                     self.control.wait(0.3)
-                with documents(current.handle, "资源包管理" if manager else "WeGame", self.control.check) as docs:
+                title = "资源包管理" if manager else "WeGame"
+                with documents(current.handle, title, self.control.check) as (docs, from_parent):
                     if not manager:
-                        reason = "未读到 WeGame 页面" if not docs else "未定位到三角洲行动详情页"
+                        reason = "网页和主窗口均未读到 UIA 页面" if not docs else "未定位到三角洲行动详情页"
                         docs = [d for d in docs if d.find("三角洲行动") and
                                 (d.find("烽火地带") or d.find("首页", BUTTON))]
+                        if len(docs) > 1:
+                            reason = "识别到多个三角洲行动页面"
                     if len(docs) == 1:
-                        result = operation(docs[0])
+                        doc = docs[0]
+                        result = operation(doc)
                         if result is not None:
+                            if from_parent:
+                                self.workflow.report_progress(f"{label}：已通过主窗口 UIA 读取页面。")
                             return result
                         if wait_ready:
-                            reason = "未识别到启动按钮" if docs[0].find("烽火地带") else "未找到烽火地带"
+                            if not doc.find("烽火地带"):
+                                reason = "未找到烽火地带"
+                            elif doc.find("清理中"):
+                                reason = "WeGame 正在清理资源"
+                            else:
+                                reason = "已读到游戏详情页，未识别到启动按钮"
+                    errors = 0
             except win32gui.error as exc:
                 reason = f"WeGame 窗口重建中：{exc}"
             except OSError as exc:
@@ -164,10 +176,9 @@ class WeGame:
                 if wait_ready:
                     raise TimeoutError(f"{label}超时：{reason}（窗口 {current.handle}）。")
                 raise TimeoutError(f"{label}超时，请确认 WeGame 已打开三角洲行动详情页且权限一致。")
-            if wait_ready and time.monotonic() >= recover_at and current.is_alive():
-                recover_at = float("inf")
-                self.workflow.report_progress(f"{reason}，尝试激活 WeGame 并重新读取。")
-                self.binder.activate(current)
+            if wait_ready and time.monotonic() >= report_at:
+                report_at = float("inf")
+                self.workflow.report_progress(f"{reason}（窗口 {current.handle}），继续等待。")
             self.control.wait(0.3 if manager else 0.1)
 
     def _invoke(self, node):
