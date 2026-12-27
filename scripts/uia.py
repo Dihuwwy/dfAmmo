@@ -11,6 +11,8 @@ from uuid import UUID
 
 import win32gui
 
+from scripts.dpi import physical_coordinates
+
 Ptr = ct.c_void_p
 Int = ct.c_int
 ole = ct.OleDLL("ole32")
@@ -160,17 +162,20 @@ def documents(hwnd, title, check):
                 if win32gui.IsWindow(host):
                     _wake_ax(host)
             docs = []
-            for host in hosts:
-                check()
-                if not win32gui.IsWindow(host):
-                    continue
-                try:
-                    root = build(interface(client, 10, Ptr(host), request))  # ElementFromHandleBuildCache
-                except OSError:
+            # Read bounding rectangles as physical pixels so they match Win32 window coordinates
+            # regardless of the calling thread's DPI awareness or monitor scaling.
+            with physical_coordinates():
+                for host in hosts:
+                    check()
                     if not win32gui.IsWindow(host):
                         continue
-                    raise
-                docs.extend(n for n in root.walk() if n.kind == 50030 and n.name == title and not n.offscreen)
+                    try:
+                        root = build(interface(client, 10, Ptr(host), request))  # ElementFromHandleBuildCache
+                    except OSError:
+                        if not win32gui.IsWindow(host):
+                            continue
+                        raise
+                    docs.extend(n for n in root.walk() if n.kind == 50030 and n.name == title and not n.offscreen)
             # A newly requested AX tree may first expose an empty Document shell; wait briefly until
             # Chromium publishes its children before handing the snapshot to callers.
             if any(sum(1 for _ in d.walk()) >= 10 for d in docs) or time.monotonic() >= wake_deadline:

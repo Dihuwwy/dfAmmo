@@ -1,11 +1,14 @@
 """WeGame controls. UIA bounds are only compared within the same document."""
 from __future__ import annotations
 
+import ctypes
 import time
+from ctypes.wintypes import POINT, RECT
 
 import win32con
 import win32gui
 
+from scripts.dpi import physical_coordinates
 from scripts.uia import documents
 
 MENU = "游戏资源包管理"
@@ -244,8 +247,18 @@ class WeGame:
             button = _bin(text)
             if button:
                 guard()
+                # The trash icon stays pointer-events:none until hovered; hover the card first.
+                self._hover_card(text)
+                target = button
+                while True:
+                    inner = next((c for c in target.children if c.kind == GROUP and not c.offscreen
+                                  and not c.name and c.width >= target.width * 0.85
+                                  and c.height >= target.height * 0.85), None)
+                    if not inner:
+                        break
+                    target = inner
                 self.workflow.report_progress(f"已定位「{title}」的删除控件，Pak 屏蔽检查通过。")
-                return self._invoke(button)
+                return self._invoke(target)
 
         def confirm(doc):
             button = _confirm(doc)
@@ -273,6 +286,48 @@ class WeGame:
                                                    cfg.delete_map_timeout_seconds, manager=True))
             progress.run("confirm", dismiss)
         progress.run("close", lambda: self.workflow.close_resource_manager(manager.handle))
+
+    def _hover_card(self, text):
+        """Post WM_MOUSEMOVE over the card body so the hover-only trash icon is shown.
+
+        Coordinates are scaled from UIA document bounds to physical client bounds,
+        so it adapts to any window size, position or DPI scaling without moving the cursor.
+        """
+        body = text.parent and text.parent.parent
+        card = body.parent if body else None
+        box = card or body
+        doc = text
+        while doc.parent is not None:
+            doc = doc.parent
+        if not box or doc.width <= 0 or doc.height <= 0:
+            return
+        manager = self.workflow.binder.find_resource_manager()
+        if not manager:
+            return
+        hwnd = manager.handle
+        client = RECT()
+        origin = POINT(0, 0)
+        rwh = []
+        win32gui.EnumChildWindows(hwnd, lambda h, _: rwh.append(h) or True, None)
+        render = next((h for h in rwh if win32gui.GetClassName(h) == "Chrome_RenderWidgetHostHWND"), hwnd)
+        with physical_coordinates():
+            u32 = ctypes.windll.user32
+            u32.GetClientRect(hwnd, ctypes.byref(client))
+            u32.ClientToScreen(hwnd, ctypes.byref(origin))
+        client_w = max(1, client.right - client.left)
+        client_h = max(1, client.bottom - client.top)
+
+        rel_x = ((box.rect.left + box.rect.right) / 2 - doc.rect.left) / doc.width
+        rel_y = ((box.rect.top + box.rect.bottom) / 2 - doc.rect.top) / doc.height
+        pt = POINT(int(origin.x + rel_x * client_w), int(origin.y + rel_y * client_h))
+        with physical_coordinates():
+            u32.ScreenToClient(render, ctypes.byref(pt))
+        for dx in (0, 4, -2):
+            self.control.check()
+            win32gui.PostMessage(render, win32con.WM_MOUSEMOVE, 0,
+                                 ((pt.y & 0xffff) << 16) | ((pt.x + dx) & 0xffff))
+            self.control.wait(0.08)
+        self.control.wait(0.6)
 
     def _scroll(self, manager, up):
         # Wheel coordinates come from Win32, never from the virtual UIA rectangles.
