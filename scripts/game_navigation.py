@@ -109,6 +109,7 @@ class GameNavigator:
         self.is_paused = False
         self._last_resync_check = 0.0
         self._depart_retry_at = 0.0
+        self._map_clicks = 0
         self.last_confidence = 0.0
         self.best_confidence = 0.0
         self.auto_align = True
@@ -137,6 +138,7 @@ class GameNavigator:
         if self.process_id != process_id:
             self.progress.completed.clear()
         self.auto_align = auto_align
+        self._map_clicks = 0
         self._fill_teammates_verified = self._fill_teammates_clicked = False
         self.process_id = process_id
         self.bound_window = None
@@ -161,6 +163,7 @@ class GameNavigator:
         step_index = max(0, min(step_index, len(self.steps) - 1))
         self.step_index = step_index
         self.auto_align = False
+        self._map_clicks = 0
         self._fill_teammates_verified = self._fill_teammates_clicked = False
         self.deadline = time.monotonic() + self.step_timeout_seconds
         self.next_action_at = 0.0
@@ -306,6 +309,7 @@ class GameNavigator:
                 del self.progress.completed[key]
         # Repeated recognition of one screen must not extend its timeout forever.
         if old_index != index:
+            self._map_clicks = 0
             self.deadline = time.monotonic() + self.step_timeout_seconds
             self.next_action_at = 0.0
         self.last_confidence = confidence
@@ -403,6 +407,19 @@ class GameNavigator:
                 source = self.locator.grab_window_bgr(self.bound_window)
             except OSError as exc:
                 return self._wait_or_fail(f"步骤“{step.name}”截图失败：{exc}")
+            if step.key == "select_map" and self._map_clicks:
+                action = self.step_index_of("start_action")
+                action_path = self.template_dir / self.steps[action].template_name
+                if not action_path.is_file():
+                    return self._fail(f"缺少开始行动模板：{action_path.name}")
+                result = self.locator.match_in_source(
+                    source, action_path, self.bound_window, self.threshold)
+                if result.matched:
+                    self._align_to_step(action, result.position.confidence)
+                    return NavigationEvent(NavigationStatus.RUNNING,
+                                           f"步骤完成：{step.name}，已看到开始行动。", step_completed=True)
+                if now >= self.deadline:
+                    return self._fail(f"未能确认{step.name}成功，请检查当前游戏画面。")
             for cand_name in candidate_names:
                 self.control.check()
                 tmpl_path = self.template_dir / cand_name
@@ -469,6 +486,11 @@ class GameNavigator:
                     return None
             else:
                 position = matched_result.position
+                if step.key == "select_map":
+                    if self._map_clicks >= 2:
+                        return self._fail(f"两次点击后仍停在选图页，请手动{step.name}后重试。")
+                    # The template includes the title above the clickable map model.
+                    position = replace(position, y=position.y + position.height // 6)
 
         recognized_window = self.bound_window
         # Only activate window when ready to perform an action (click or keypress),
@@ -531,6 +553,11 @@ class GameNavigator:
         try:
             if step.action == "click" and position is not None:
                 self.clicker.click(position, self.bound_window.handle)
+                if step.key == "select_map":
+                    self._map_clicks += 1
+                    self.next_action_at = time.monotonic() + (0.7 if self._map_clicks == 1 else 1.5)
+                    return NavigationEvent(NavigationStatus.RUNNING,
+                                           f"{step.name}，等待游戏确认（第 {self._map_clicks} 次点击）。")
             elif step.action == "press_sequence" and step.key_sequence:
                 self.progress.keys("lobby", self.keyboard, step.key_sequence, self.bound_window.handle)
         except (RuntimeError, win32gui.error) as exc:
