@@ -27,7 +27,7 @@ def _guid(value):
 
 _CLSID = _guid("ff48dba4-60ef-4201-aa87-54103eef594e")
 _AUTOMATION = _guid("30cbe57d-d9d0-452a-ab13-7ac5ac4825ee")
-_INVOKE = _guid("fb377fbe-4e87-4855-9517-9e8450135a07")
+_INVOKE = _guid("fb377fbe-8ea6-46d5-9c73-6499642d3059")
 _OLEACC = ct.OleDLL("oleacc")
 _OLEACC.AccessibleObjectFromWindow.argtypes = (Ptr, DWORD, ct.c_void_p, ct.POINTER(Ptr))
 _OLEACC.AccessibleObjectFromWindow.restype = ct.c_long
