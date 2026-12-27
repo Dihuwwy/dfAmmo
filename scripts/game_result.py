@@ -148,49 +148,113 @@ def _wait_for_game_ui(workflow, template_paths, threshold, timeout):
 
 
 def confirm_notices_and_enter_lobby(workflow, template_path, confirm_path, threshold, timeout):
-    """One stage-four action: two notices, mode selection, activities and lobby."""
-    progress = workflow.progress
+    """Navigate back to the 烽火地带 lobby from whichever post-launch screen is present.
+
+    Depending on server/session state, after relaunching the game may show the
+    missing-resource notice, go straight to the mode picker, show additional
+    notices after mode selection, or pass through activity pages. Drive by what
+    is actually on screen instead of waiting for one fixed notice order.
+    """
     directory = template_path.parent
-    step_timeout = workflow.game_navigator.step_timeout_seconds
-    mode_step = step_by_key("select_mode")
-    lobby_step = step_by_key("enter_lobby")
-    mode_path = directory / mode_step.template_name
+    if not template_path.is_file() or not confirm_path.is_file():
+        raise FileNotFoundError(f"缺少第四阶段识别模板：{template_path.name} 或 {confirm_path.name}")
+    mode_path = directory / "df_mode_choose.png"
+    if not mode_path.is_file():
+        raise FileNotFoundError(f"缺少第四阶段识别模板：{mode_path.name}")
     lobby_paths = [directory / "df_map_choose.png", directory / workflow.game_navigator.selected_map_template,
                    directory / "df_start_manoeuver.png"]
-    if progress.completed:
-        # Resuming: checkpoints record what was sent, the screen shows what took effect.
-        seen = _screen_shows(workflow, [*lobby_paths, mode_path, template_path], threshold)
-        if seen in {path.name for path in lobby_paths}:
-            progress.completed.update(first_notice=True, mode=None, second_notice=True)
-            _mark_keys_sent(progress, "lobby", lobby_step.key_sequence)
-        elif seen == mode_path.name:
-            progress.completed["first_notice"] = True
-            _forget(progress, "mode", "second_notice", "lobby")
-        elif seen == template_path.name:
-            _forget(progress, "second_notice" if "mode" in progress.completed else "first_notice", "lobby")
-        if seen:
-            workflow.report_progress(f"[对齐] 第四阶段当前画面：{seen}，据此继续。")
-    if not progress.run("first_notice", lambda: wait_for_reconnect_notice(
-            workflow, template_path, confirm_path, threshold, timeout)):
-        return False
-    workflow.report_progress("第四阶段：等待烽火模式选择...")
-    def choose_mode():
-        window, position, _ = _wait_for_game_ui(workflow, [mode_path], threshold, step_timeout)
-        workflow.clicker.click(replace(position, width=0, height=0), window.handle)
-    progress.run("mode", choose_mode)
-    workflow.report_progress("第四阶段：已点击 df_mode_choose，等待第二次提示并确认...")
-    workflow.control.wait(mode_step.delay_after)
-    if not progress.run("second_notice", lambda: wait_for_reconnect_notice(
-            workflow, template_path, confirm_path, threshold, step_timeout)):
-        return False
-    window = _wait_for_game_window(workflow, step_timeout, "空格或 Tab")
-    workflow.control.wait(0.5)
-    progress.keys("lobby", workflow.keyboard, lobby_step.key_sequence, window.handle)
-    workflow.report_progress("第四阶段：已按两次空格跳过活动并按一次 Tab，等待大厅画面。")
-    workflow.control.wait(lobby_step.delay_after)
-    _, position, name = _wait_for_game_ui(workflow, lobby_paths, threshold, step_timeout)
-    workflow.report_progress(f"第四阶段已进入烽火大厅：{name}，相似度={position.confidence:.3f}；本步完成。")
-    return True
+    mode_threshold = max(threshold, 0.90)
+    deadline = time.monotonic() + timeout
+
+    last_notice_click = 0.0
+    last_mode_click = 0.0
+    last_recovery_keys = 0.0
+    unknown_since = None
+    unknown_hits = 0
+    last_log_state = ""
+    best_conf = 0.0
+
+    while True:
+        workflow.control.check()
+        now = time.monotonic()
+        if now >= deadline:
+            break
+
+        # 1. Lobby already reached -> done.
+        seen_lobby = _screen_shows(workflow, lobby_paths, threshold)
+        if seen_lobby:
+            workflow.report_progress(f"第四阶段已进入烽火大厅：{seen_lobby}，本步完成。")
+            return True
+
+        try:
+            window = _active_game_window(workflow)
+            if window is None:
+                workflow.control.wait(0.5)
+                continue
+            source = workflow.locator.grab_window_bgr(window)
+        except TRANSIENT_ERRORS as exc:
+            workflow.report_progress(f"第四阶段等待游戏画面：{exc}")
+            workflow.control.wait(0.7)
+            continue
+
+        # 2. Missing-resource notice -> click its green confirm button.
+        notice = workflow.locator.match_in_source(source, template_path, window, threshold)
+        best_conf = max(best_conf, notice.position.confidence)
+        if notice.matched and now - last_notice_click >= 3.0:
+            region = notice_confirmation_region(notice.position, window)
+            left = max(0, region.left - window.left)
+            top = max(0, region.top - window.top)
+            right = min(source.shape[1], region.right - window.left)
+            bottom = min(source.shape[0], region.bottom - window.top)
+            if right > left and bottom > top:
+                cropped = source[top:bottom, left:right]
+                confirm = workflow.locator.match_in_source(cropped, confirm_path, region, threshold)
+                if confirm.matched:
+                    workflow.control.check()
+                    workflow.clicker.click(replace(confirm.position, width=0, height=0), window.handle)
+                    last_notice_click = now
+                    unknown_since = None
+                    workflow.report_progress(
+                        f"第四阶段：已识别未下载资源提示并点击确认（相似度={notice.position.confidence:.3f}）。")
+                    workflow.control.wait(1.0)
+                    continue
+
+        # 3. Mode picker screen -> click 烽火地带 card.
+        mode_match = workflow.locator.match_in_source(source, mode_path, window, mode_threshold)
+        best_conf = max(best_conf, mode_match.position.confidence)
+        if mode_match.matched:
+            unknown_since = None
+            if now - last_mode_click >= 4.0:
+                workflow.control.check()
+                workflow.clicker.click(replace(mode_match.position, width=0, height=0), window.handle)
+                last_mode_click = now
+                workflow.report_progress(
+                    f"第四阶段：已在模式选择页点击烽火地带（相似度={mode_match.position.confidence:.3f}）。")
+                workflow.control.wait(1.5)
+            else:
+                workflow.control.wait(0.5)
+            continue
+
+        # 4. Unknown/interstitial screen (e.g. activities or loading): wait briefly, then press skip keys.
+        if unknown_since is None:
+            unknown_since = now
+        elapsed_unknown = now - unknown_since
+        if elapsed_unknown >= 4.0 and now - last_recovery_keys >= 5.0 and now - last_notice_click >= 2.0:
+            try:
+                window = _active_game_window(workflow) or window
+                workflow.keyboard.press(win32con.VK_SPACE, repeat=2, interval=0.25, window_handle=window.handle)
+                workflow.control.wait(0.3)
+                workflow.keyboard.press(win32con.VK_TAB, repeat=1, interval=0.2, window_handle=window.handle)
+                last_recovery_keys = now
+                unknown_hits += 1
+                workflow.report_progress("第四阶段：当前画面无提示框或大厅标识，按空格与 Tab 尝试跳过活动页...")
+            except TRANSIENT_ERRORS as exc:
+                workflow.report_progress(f"第四阶段发送跳过按键暂失败：{exc}")
+        workflow.control.wait(min(0.5, max(0.05, deadline - time.monotonic())))
+
+    workflow.report_progress(
+        f"第四阶段进入烽火大厅超时（{timeout:g}秒），未确认结果，未据此恢复 Pak；最高相似度={best_conf:.3f}")
+    return False
 
 
 def request_map_redownload(workflow, directory, choice_name, panel_name, threshold, timeout):
