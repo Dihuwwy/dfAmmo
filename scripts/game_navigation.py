@@ -12,7 +12,7 @@ import win32gui
 from scripts.task_control import TaskControl, ControlInterrupted
 from scripts.step_progress import StepProgress
 from scripts.clicker import Clicker
-from scripts.element_locator import ElementLocator
+from scripts.element_locator import ElementLocator, ElementPosition
 from scripts.keyboard import KeyboardController
 from scripts.window_binding import BoundWindow, WindowBinder
 
@@ -29,6 +29,7 @@ class NavigationEvent:
     status: NavigationStatus
     message: str
     step_completed: bool = False
+    map_entry: ElementPosition | None = None
 
 
 @dataclass(frozen=True)
@@ -276,8 +277,15 @@ class GameNavigator:
             if match_res is not None:
                 if key in ("start_action", "depart") and self.step_index <= 2:
                     card = self.template_dir / self.selected_map_template
-                    if card.is_file() and self.locator.matches_map_card(source, card, max(self.threshold, 0.90)):
-                        return self._align_to_step(idx, match_res.position.confidence)
+                    threshold = max(self.threshold, 0.90)
+                    if card.is_file():
+                        if self.locator.matches_map_card(source, card, threshold):
+                            return self._align_to_step(idx, match_res.position.confidence)
+                        entry = self.locator.find_map_entry(
+                            source, self.bound_window, card, match_res.position, threshold)
+                        if entry:
+                            event = self._align_to_step(positions["open_map"], entry.confidence)
+                            return replace(event, message="大厅保留了其他地图，准备切换。", map_entry=entry)
                     self.is_paused = True
                     return NavigationEvent(
                         NavigationStatus.PAUSED,
@@ -447,14 +455,18 @@ class GameNavigator:
                         self.step_index != previous_index or aligned.status != NavigationStatus.RUNNING
                     ):
                         return aligned
+                    if aligned is not None and aligned.map_entry:
+                        position = aligned.map_entry
 
-                if now >= self.deadline:
+                if position is None and now >= self.deadline:
                     return self._fail(
                         f"步骤“{step.name}”匹配超时，"
                         f"最高相似度={self.best_confidence:.3f}。"
                     )
-                return None
-            position = matched_result.position
+                if position is None:
+                    return None
+            else:
+                position = matched_result.position
 
         recognized_window = self.bound_window
         # Only activate window when ready to perform an action (click or keypress),

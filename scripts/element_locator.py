@@ -198,6 +198,26 @@ class ElementLocator:
         score, _ = self._full_match(source, card)
         return score >= threshold
 
+    def find_map_entry(self, source, window, template_path, action, threshold):
+        # Both selected-map captures have a white squad icon above the action bar.
+        card = self.get_template(template_path)
+        x, y = action.x - window.left, action.y - window.top
+        left, top = max(0, x - card.shape[1]), max(0, y - card.shape[0] - action.height)
+        region = source[top:y - action.height // 2, left:x]
+        icon_left, icon_top = 17, 15
+        icon = card[icon_top:48, icon_left:70]
+        if region.shape[0] < icon.shape[0] or region.shape[1] < icon.shape[1]:
+            return None
+
+        def white(image):
+            return cv2.inRange(image, (210, 210, 210), (255, 255, 255))
+
+        score, (dx, dy) = self._full_match(white(region), white(icon))
+        if score < threshold:
+            return None
+        return ElementPosition(window.left + left + dx - icon_left + card.shape[1] // 2,
+                               window.top + top + dy - icon_top + card.shape[0] // 3, score)
+
     def find_fill_teammates(self, source, bound_window, template_path):
         """Find the label from its text strokes, then read the box from its own pixels.
 
