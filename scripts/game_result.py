@@ -185,6 +185,32 @@ def _wait_for_game_ui(workflow, template_paths, threshold, timeout):
     )
 
 
+def _has_tab_start_hint(source):
+    """Detect the static bottom-center 'Tab 开始游戏' keycap hint in the 特勤处 scene.
+
+    Only the small white Tab keycap frame is matched (not the dynamic 3D scene),
+    sized relative to the frame so it works at any resolution or DPI.
+    """
+    import cv2
+    import numpy as np
+
+    height, width = source.shape[:2]
+    x0, x1 = int(width * 0.44), int(width * 0.56)
+    y0, y1 = int(height * 0.90), int(height * 0.95)
+    roi = source[y0:y1, x0:x1]
+    gray = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
+    white = (gray > 200).astype(np.uint8) * 255
+    contours, _ = cv2.findContours(white, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    w_exp, h_exp = width * 0.013, height * 0.017
+    for contour in contours:
+        _, _, bw, bh = cv2.boundingRect(contour)
+        if (w_exp * 0.55 <= bw <= w_exp * 1.7 and h_exp * 0.55 <= bh <= h_exp * 1.7
+                and 0.6 <= bw / max(1, bh) <= 1.7
+                and cv2.contourArea(contour) > bw * bh * 0.6):
+            return True
+    return False
+
+
 def confirm_notices_and_enter_lobby(workflow, template_path, confirm_path, threshold, timeout):
     """Navigate back to the 烽火地带 lobby from whichever post-launch screen is present.
 
@@ -257,12 +283,11 @@ def confirm_notices_and_enter_lobby(workflow, template_path, confirm_path, thres
                     workflow.control.wait(1.0)
                     continue
 
-        # 3. Mode picker screen -> click 烽火地带 card (checked BEFORE generic green buttons).
+        # 3. Mode picker screen -> click 烽火地带 card (never Tab here, Tab switches top category).
         mode_match = workflow.locator.match_in_source(source, mode_path, window, mode_threshold)
         best_conf = max(best_conf, mode_match.position.confidence)
         if mode_match.matched:
             unknown_since = None
-            last_recovery_keys = 0.0
             if now - last_mode_click >= 4.0:
                 workflow.control.check()
                 workflow.clicker.click(replace(mode_match.position, width=0, height=0), window.handle)
@@ -274,20 +299,30 @@ def confirm_notices_and_enter_lobby(workflow, template_path, confirm_path, thres
                 workflow.control.wait(0.5)
             continue
 
-        # 4. Non-mode, non-notice, non-lobby screen: activity pages / interstitials.
-        # Use the proven skip sequence (Space x2 + Tab) so activity pages advance to the lobby.
-        # Since mode_match is False above, Tab cannot switch away from '常驻' on the mode picker.
+        # 4. 特勤处 3D scene (static bottom-center Tab keycap): press Tab to open lobby menu.
+        if _has_tab_start_hint(source):
+            unknown_since = None
+            if now - last_recovery_keys >= 2.5:
+                workflow.control.check()
+                workflow.keyboard.press(win32con.VK_TAB, repeat=1, interval=0.2, window_handle=window.handle)
+                last_recovery_keys = now
+                workflow.report_progress("第四阶段：已进入特勤处场景，按 Tab 打开烽火大厅。")
+                workflow.control.wait(2.0)
+            else:
+                workflow.control.wait(0.4)
+            continue
+
+        # 5. Static activity page (not lobby, not notice, not mode picker, not 特勤处):
+        # press Space ONCE to skip it; the next iteration handles the 特勤处 Tab step above.
         if unknown_since is None:
             unknown_since = now
         elapsed_unknown = now - unknown_since
-        if elapsed_unknown >= 2.0 and now - last_recovery_keys >= 6.0 and now - last_notice_click >= 3.0:
+        if elapsed_unknown >= 1.5 and now - last_recovery_keys >= 3.0 and now - last_notice_click >= 3.0:
             try:
                 window = _active_game_window(workflow) or window
                 workflow.keyboard.press(win32con.VK_SPACE, repeat=1, interval=0.2, window_handle=window.handle)
-                workflow.control.wait(0.3)
-                workflow.keyboard.press(win32con.VK_TAB, repeat=1, interval=0.2, window_handle=window.handle)
                 last_recovery_keys = now
-                workflow.report_progress("第四阶段：当前为活动/过渡页面，已发送一次空格与 Tab 跳过前往大厅。")
+                workflow.report_progress("第四阶段：当前为活动页面，按一次空格跳过。")
                 workflow.control.wait(1.5)
                 continue
             except TRANSIENT_ERRORS as exc:
