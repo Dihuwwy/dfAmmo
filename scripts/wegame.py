@@ -175,7 +175,7 @@ class WeGame:
         node.invoke()
         return True
 
-    def _home(self, window, action, label, timeout, *, wait_ready=False):
+    def _home(self, window, action, label, timeout):
         self._dismiss_report()
         switched = False
         def visit(doc):
@@ -190,16 +190,13 @@ class WeGame:
             if start:
                 return self._invoke(start) if action else True
             return None
-        # After a map deletion WeGame shows '清理中' instead of '启动' for a while: wait for '启动' first.
-        effective_wait = wait_ready or action
-        timeout = max(timeout, 60) if action else timeout
-        return self._read(window, visit, label, timeout, wait_ready=effective_wait)
+        return self._read(window, visit, label, timeout, wait_ready=True)
 
     def wait_ready(self, window, timeout):
         return self._home(window, False, "等待启动按钮", timeout)
 
     def launch(self, window):
-        return self._home(window, True, "调用启动按钮", 10)
+        return self._home(window, True, "调用启动按钮", 60)
 
     def locate(self, window):
         if self.binder.find_resource_manager():
